@@ -1,0 +1,157 @@
+{% extends 'core/base.html' %}
+
+{% block title %}
+    New Change Request | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<style>
+
+    .request-card {
+        max-width: 850px;
+    }
+
+    .request-message {
+        padding: 15px 20px;
+        background: #dcfce7;
+        color: #166534;
+        border-radius: 8px;
+        margin-bottom: 20px;
+    }
+
+    .request-actions {
+        margin-top: 25px;
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        flex-wrap: wrap;
+    }
+
+    .request-note {
+        margin-top: 20px;
+        background: #eff6ff;
+        color: #1e40af;
+        padding: 15px;
+        border-radius: 8px;
+        font-size: 14px;
+        line-height: 1.6;
+    }
+
+    .cancel-btn {
+        background: #64748b;
+    }
+
+    .cancel-btn:hover {
+        background: #475569;
+    }
+
+</style>
+
+
+<h1>New Change Request</h1>
+
+<p class="subtitle">
+
+    Submit a website modification request
+    for {{ workspace.name }}.
+
+</p>
+
+
+{% for message in messages %}
+
+    <div class="request-message" role="status">
+
+        {{ message }}
+
+    </div>
+
+{% endfor %}
+
+
+<div class="dashboard-card request-card">
+
+    <h2>Request Information</h2>
+
+    <p class="subtitle">
+
+        Select the client website and describe
+        the changes requested by the client.
+
+    </p>
+
+
+    <form method="POST"
+          action="{% url 'create_request' %}">
+
+        {% csrf_token %}
+
+        {{ form.non_field_errors }}
+
+
+        {% for field in form %}
+
+            <div>
+
+                <label for="{{ field.id_for_label }}">
+
+                    {{ field.label }}
+
+                    {% if field.field.required %}
+                        *
+                    {% endif %}
+
+                </label>
+
+                {{ field }}
+
+                {{ field.errors }}
+
+                {% if field.help_text %}
+
+                    <small class="helptext">
+
+                        {{ field.help_text }}
+
+                    </small>
+
+                {% endif %}
+
+            </div>
+
+        {% endfor %}
+
+
+        <div class="request-note">
+
+            The request will be saved for AI planning.
+            Website files will not be modified until
+            the change plan is approved by an Editor.
+
+        </div>
+
+
+        <div class="request-actions">
+
+            <button type="submit"
+                    class="btn">
+
+                Submit Request
+
+            </button>
+
+            <a href="{% url 'home' %}"
+               class="btn cancel-btn">
+
+                Cancel
+
+            </a>
+
+        </div>
+
+    </form>
+
+</div>
+
+{% endblock %}

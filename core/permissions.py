@@ -23,6 +23,7 @@ ROLE_PERMISSIONS = {
         'view_requests',
         'view_reports',
         'run_health_scan',
+         'manage_settings',
     },
 
     'editor': {

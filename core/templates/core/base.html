@@ -510,6 +510,17 @@
                         Client Websites
 
                     </a>
+                    {% if membership.role == 'editor' %}
+
+                        <a href="{% url 'request_list' %}"
+                            class="{% if request.resolver_match.url_name == 'request_list'  or request.resolver_match.url_name == 'request_detail' or request.resolver_match.url_name == 'create_request' %}active{% endif %}">
+                        
+                            Change Requests
+
+                        </a>
+
+                    {% endif %}
+
 
                     {% if membership.role == 'admin' %}
 
@@ -517,6 +528,13 @@
                            class="{% if request.resolver_match.url_name == 'team_members' %}active{% endif %}">
 
                             Team Management
+
+                        </a>
+
+                        <a href="{% url 'agency_settings' %}"
+                           class="{% if request.resolver_match.url_name == 'agency_settings' %}active{% endif %}">
+
+                            Settings
 
                         </a>
 

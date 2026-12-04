@@ -1,0 +1,1130 @@
+{% extends 'core/base.html' %}
+
+{% block title %}
+    AI Run Log | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<style>
+
+    .log-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        margin-bottom: 25px;
+    }
+
+    .log-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 18px;
+        margin-top: 20px;
+    }
+
+    .log-item {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 18px;
+        overflow-wrap: anywhere;
+    }
+
+    .log-item span {
+        display: block;
+        color: #64748b;
+        font-size: 13px;
+        margin-bottom: 10px;
+    }
+
+    .log-item strong {
+        font-size: 17px;
+        line-height: 1.6;
+    }
+
+    .metric-value {
+        font-size: 26px !important;
+        color: #172554;
+    }
+
+    .log-status {
+        display: inline-block;
+        padding: 7px 12px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: bold;
+        background: #dbeafe;
+        color: #1d4ed8;
+    }
+
+    .status-success,
+    .status-completed {
+        background: #dcfce7;
+        color: #166534;
+    }
+
+    .status-failed,
+    .status-blocked {
+        background: #fee2e2;
+        color: #991b1b;
+    }
+
+    .status-needs_human,
+    .status-pending {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .status-checking,
+    .status-running {
+        background: #dbeafe;
+        color: #1d4ed8;
+    }
+
+    .table-wrapper {
+        overflow-x: auto;
+        margin-top: 20px;
+    }
+
+    .log-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+    }
+
+    .log-table th {
+        background: #f1f5f9;
+        color: #475569;
+        padding: 14px;
+        text-align: left;
+        white-space: nowrap;
+    }
+
+    .log-table td {
+        padding: 15px 14px;
+        border-bottom: 1px solid #e2e8f0;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+    }
+
+    .log-table tr:hover {
+        background: #f8fafc;
+    }
+
+    .log-table a {
+        color: #2563eb;
+        font-weight: 600;
+    }
+
+    .selected-run {
+        background: #eff6ff;
+    }
+
+    .log-note {
+        margin-top: 15px;
+        color: #64748b;
+        font-size: 13px;
+        line-height: 1.7;
+    }
+
+    .code-block {
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 18px;
+        border-radius: 8px;
+        overflow-x: auto;
+        font-size: 13px;
+        line-height: 1.7;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    .file-card {
+        margin-top: 20px;
+        padding: 20px;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+    }
+
+    .file-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        margin-bottom: 15px;
+    }
+
+    .additions {
+        color: #15803d;
+        font-weight: bold;
+    }
+
+    .deletions {
+        color: #dc2626;
+        font-weight: bold;
+    }
+
+    .error-box {
+        background: #fee2e2;
+        border: 1px solid #fecaca;
+        color: #991b1b;
+        padding: 20px;
+        border-radius: 10px;
+        margin-top: 20px;
+        overflow-wrap: anywhere;
+    }
+
+    .back-button {
+        background: #64748b;
+    }
+
+    .pr-button {
+        background: #15803d;
+    }
+
+    .log-link {
+        color: #2563eb;
+        text-decoration: none;
+    }
+
+    details summary {
+        cursor: pointer;
+        color: #2563eb;
+        font-size: 13px;
+    }
+
+    details pre {
+        margin-top: 10px;
+    }
+
+    @media (max-width: 900px) {
+
+        .log-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+    }
+
+    @media (max-width: 600px) {
+
+        .log-grid {
+            grid-template-columns: 1fr;
+        }
+
+    }
+
+</style>
+
+
+<!-- ====================================== -->
+<!-- Page Header -->
+<!-- ====================================== -->
+
+<div class="log-header">
+
+    <div>
+
+        <h1>AI Run Log</h1>
+
+        <p class="subtitle">
+
+            Request #{{ change_request.pk }} -
+            {{ change_request.title }}
+
+        </p>
+
+    </div>
+
+    <a href="{% url 'request_detail' change_request.pk %}"
+       class="btn back-button">
+
+        Back to Request
+
+    </a>
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Execution History -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>Execution History</h2>
+
+    <p class="subtitle">
+
+        All AI execution attempts for this change request.
+
+    </p>
+
+    {% if run_history %}
+
+        <div class="table-wrapper">
+
+            <table class="log-table">
+
+                <thead>
+
+                    <tr>
+
+                        <th>Run ID</th>
+
+                        <th>Attempt</th>
+
+                        <th>Status</th>
+
+                        <th>Estimated Cost</th>
+
+                        <th>Started At</th>
+
+                        <th>Action</th>
+
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                    {% for history in run_history %}
+
+                        <tr class="{% if run.pk == history.pk %}selected-run{% endif %}">
+
+                            <td>#{{ history.pk }}</td>
+
+                            <td>{{ history.attempt_number }}</td>
+
+                            <td>
+
+                                <span class="log-status status-{{ history.status }}">
+
+                                    {{ history.get_status_display }}
+
+                                </span>
+
+                            </td>
+
+                            <td>
+
+                                {% if history.estimated_cost != None %}
+
+                                    ${{ history.estimated_cost }}
+
+                                {% else %}
+
+                                    Unavailable
+
+                                {% endif %}
+
+                            </td>
+
+                            <td>
+
+                                {{ history.started_at|date:"d M Y, H:i" }}
+
+                            </td>
+
+                            <td>
+
+                                <a href="?run={{ history.pk }}">
+
+                                    View Run
+
+                                </a>
+
+                            </td>
+
+                        </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    {% else %}
+
+        <p class="log-note">
+
+            No AI execution attempts have been recorded
+            for this request.
+
+        </p>
+
+    {% endif %}
+
+</div>
+
+
+{% if run %}
+
+
+<!-- ====================================== -->
+<!-- Run Information -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>Run #{{ run.pk }} Information</h2>
+
+    <div class="log-grid">
+
+        <div class="log-item">
+
+            <span>Workspace</span>
+
+            <strong>{{ workspace.name }}</strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Website</span>
+
+            <strong>
+
+                {{ change_request.site.site_name|default:"Unavailable" }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Request ID</span>
+
+            <strong>#{{ change_request.pk }}</strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>AI Model</span>
+
+            <strong>{{ run.model_name }}</strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Attempt Number</span>
+
+            <strong>{{ run.attempt_number }}</strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Run Status</span>
+
+            <strong>
+
+                <span class="log-status status-{{ run.status }}">
+
+                    {{ run.get_status_display }}
+
+                </span>
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Approved Plan</span>
+
+            <strong>
+
+                Plan #{{ run.change_plan_id }}
+                / Version {{ run.change_plan.version_number }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Started At</span>
+
+            <strong>
+
+                {{ run.started_at|date:"d M Y, H:i:s" }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Completed At</span>
+
+            <strong>
+
+                {% if run.completed_at %}
+
+                    {{ run.completed_at|date:"d M Y, H:i:s" }}
+
+                {% else %}
+
+                    Not completed
+
+                {% endif %}
+
+            </strong>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Token Usage and Cost -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>AI Usage and Cost</h2>
+
+    <div class="log-grid">
+
+        <div class="log-item">
+
+            <span>Input Tokens</span>
+
+            <strong class="metric-value">
+
+                {{ run.input_tokens }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Output Tokens</span>
+
+            <strong class="metric-value">
+
+                {{ run.output_tokens }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Thinking Tokens (Recorded)</span>
+
+            <strong class="metric-value">
+
+                {{ run.thinking_tokens }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Total Tokens</span>
+
+            <strong class="metric-value">
+
+                {{ run.total_tokens }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Estimated Cost</span>
+
+            <strong class="metric-value">
+
+                {% if run.estimated_cost != None %}
+
+                    ${{ run.estimated_cost }}
+
+                {% else %}
+
+                    Unavailable
+
+                {% endif %}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Execution Duration</span>
+
+            <strong class="metric-value">
+
+                {{ run.execution_seconds }}s
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Tool Calls</span>
+
+            <strong class="metric-value">
+
+                {{ run.tool_call_count }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>AI Interaction Rounds</span>
+
+            <strong class="metric-value">
+
+                {{ run.ai_round_count }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Automatic Repair Attempted</span>
+
+            <strong>
+
+                {{ run.auto_fix_attempted|yesno:"Yes,No" }}
+
+            </strong>
+
+        </div>
+
+    </div>
+
+    <p class="log-note">
+
+        Estimated cost is calculated using the configured
+        model pricing. It does not represent actual billing
+        and may differ from free-tier usage.
+
+        Token values represent recorded API usage.
+        A zero value may indicate unavailable usage details.
+
+    </p>
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Execution Limits -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>Configured Execution Limits</h2>
+
+    <p class="subtitle">
+
+        Limits saved when this AI run started.
+
+    </p>
+
+    <div class="table-wrapper">
+
+        <table class="log-table">
+
+            <thead>
+
+                <tr>
+
+                    <th>Limit</th>
+
+                    <th>Configured Value</th>
+
+                    <th>Actual Usage</th>
+
+                </tr>
+
+            </thead>
+
+            <tbody>
+
+                <tr>
+
+                    <td>Maximum Tool Calls</td>
+
+                    <td>
+
+                        {{ run.execution_limits.max_tool_calls }}
+
+                    </td>
+
+                    <td>{{ run.tool_call_count }}</td>
+
+                </tr>
+
+                <tr>
+
+                    <td>Maximum AI Rounds</td>
+
+                    <td>
+
+                        {{ run.execution_limits.max_ai_rounds }}
+
+                    </td>
+
+                    <td>{{ run.ai_round_count }}</td>
+
+                </tr>
+
+                <tr>
+
+                    <td>Maximum Execution Duration</td>
+
+                    <td>
+
+                        {{ run.execution_limits.max_execution_seconds }}s
+
+                    </td>
+
+                    <td>{{ run.execution_seconds }}s</td>
+
+                </tr>
+
+                <tr>
+
+                    <td>Maximum Output Tokens</td>
+
+                    <td>
+
+                        {{ run.execution_limits.max_output_tokens }}
+
+                    </td>
+
+                    <td>
+
+                        {{ run.output_tokens|add:run.thinking_tokens }}
+
+                    </td>
+
+                </tr>
+
+                <tr>
+
+                    <td>Maximum Estimated Cost</td>
+
+                    <td>
+
+                        ${{ run.execution_limits.max_estimated_cost }}
+
+                    </td>
+
+                    <td>
+
+                        {% if run.estimated_cost != None %}
+
+                            ${{ run.estimated_cost }}
+
+                        {% else %}
+
+                            Unavailable
+
+                        {% endif %}
+
+                    </td>
+
+                </tr>
+
+                <tr>
+
+                    <td>Maximum Automatic Repair Attempts</td>
+
+                    <td>
+
+                        {{ run.execution_limits.max_auto_fix_attempts }}
+
+                    </td>
+
+                    <td>
+
+                        {{ run.auto_fix_attempted|yesno:"1,0" }}
+
+                    </td>
+
+                </tr>
+
+                <tr>
+
+                    <td>Concurrent Runs Per Website</td>
+
+                    <td>
+
+                        {{ run.execution_limits.max_concurrent_runs_per_site }}
+
+                    </td>
+
+                    <td>Per-website policy</td>
+
+                </tr>
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Native Tool Call Logs -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>Native Tool Call History</h2>
+
+    <p class="subtitle">
+
+        Actual backend operations performed by Gemini.
+
+    </p>
+
+    {% if tool_calls %}
+
+        <div class="table-wrapper">
+
+            <table class="log-table">
+
+                <thead>
+
+                    <tr>
+
+                        <th>#</th>
+
+                        <th>Tool</th>
+
+                        <th>Arguments</th>
+
+                        <th>Result</th>
+
+                        <th>Status</th>
+
+                        <th>Duration</th>
+
+                        <th>Timestamp</th>
+
+                    </tr>
+
+                </thead>
+
+                <tbody>
+
+                    {% for log in tool_calls %}
+
+                        <tr>
+
+                            <td>{{ forloop.counter }}</td>
+
+                            <td>
+
+                                <strong>{{ log.tool_name }}</strong>
+
+                            </td>
+
+                            <td>
+
+                                <details>
+
+                                    <summary>
+
+                                        View Arguments
+
+                                    </summary>
+
+                                    <pre class="code-block">{{ log.arguments }}</pre>
+
+                                </details>
+
+                            </td>
+
+                            <td>{{ log.result_summary }}</td>
+
+                            <td>
+
+                                <span class="log-status status-{{ log.status }}">
+
+                                    {{ log.get_status_display }}
+
+                                </span>
+
+                            </td>
+
+                            <td>{{ log.duration_ms }} ms</td>
+
+                            <td>
+
+                                {{ log.created_at|date:"d M Y, H:i:s" }}
+
+                            </td>
+
+                        </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    {% else %}
+
+        <p class="log-note">
+
+            No tool calls were recorded.
+
+        </p>
+
+    {% endif %}
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- GitHub Information -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>GitHub Execution Details</h2>
+
+    <div class="log-grid">
+
+        <div class="log-item">
+
+            <span>AI Branch</span>
+
+            <strong>
+
+                {{ run.branch_name|default:"Not created" }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Base Commit SHA</span>
+
+            <strong>
+
+                {{ run.base_commit_sha|default:"Unavailable" }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Head Commit SHA</span>
+
+            <strong>
+
+                {{ run.head_commit_sha|default:"Unavailable" }}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Pull Request Number</span>
+
+            <strong>
+
+                {% if run.pull_request_number %}
+
+                    #{{ run.pull_request_number }}
+
+                {% else %}
+
+                    Not created
+
+                {% endif %}
+
+            </strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Modified Files</span>
+
+            <strong>{{ file_changes|length }}</strong>
+
+        </div>
+
+        <div class="log-item">
+
+            <span>Termination Reason</span>
+
+            <strong>
+
+                {{ run.termination_reason|default:"Not recorded" }}
+
+            </strong>
+
+        </div>
+
+    </div>
+
+    {% if run.pull_request_url %}
+
+        <div style="margin-top: 25px;">
+
+            <a href="{{ run.pull_request_url }}"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="btn pr-button">
+
+                View GitHub Pull Request
+
+            </a>
+
+        </div>
+
+    {% endif %}
+
+    {% if run.termination_reason == 'stage_only_no_pull_request' %}
+
+        <p class="log-note">
+
+            This was a stage-only verification run.
+            No GitHub commits or pull requests were created.
+
+        </p>
+
+    {% endif %}
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Changed Files and Diffs -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>Actual File Changes</h2>
+
+    <p class="subtitle">
+
+        Recorded differences from the committed GitHub changes.
+
+    </p>
+
+    {% for change in file_changes %}
+
+        <div class="file-card">
+
+            <div class="file-header">
+
+                <div>
+
+                    <strong>{{ change.file_path }}</strong>
+
+                    <span class="log-status">
+
+                        {{ change.get_change_type_display }}
+
+                    </span>
+
+                </div>
+
+                <div>
+
+                    <span class="additions">
+
+                        +{{ change.additions }}
+
+                    </span>
+
+                    &nbsp;
+
+                    <span class="deletions">
+
+                        -{{ change.deletions }}
+
+                    </span>
+
+                </div>
+
+            </div>
+
+            {% if change.diff_content %}
+
+                <pre class="code-block">{{ change.diff_content }}</pre>
+
+            {% else %}
+
+                <p class="log-note">
+
+                    File differences are unavailable.
+
+                </p>
+
+            {% endif %}
+
+        </div>
+
+    {% empty %}
+
+        <p class="log-note">
+
+            No committed file changes are recorded for this run.
+
+        </p>
+
+    {% endfor %}
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Error Information -->
+<!-- ====================================== -->
+
+{% if run.error_message %}
+
+    <div class="dashboard-card">
+
+        <h2>Execution Error</h2>
+
+        <div class="error-box">
+
+            {{ run.error_message|linebreaksbr }}
+
+        </div>
+
+    </div>
+
+{% endif %}
+
+
+{% endif %}
+
+
+{% endblock %}

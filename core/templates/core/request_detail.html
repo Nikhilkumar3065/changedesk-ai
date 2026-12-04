@@ -1,0 +1,1131 @@
+{% extends 'core/base.html' %}
+
+{% block title %}
+    Request #{{ change_request.pk }} | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<style>
+
+    .detail-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        flex-wrap: wrap;
+        margin-bottom: 25px;
+    }
+
+    .detail-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px;
+        margin-top: 25px;
+    }
+
+    .detail-item {
+        padding: 18px;
+        border-radius: 10px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        overflow-wrap: anywhere;
+    }
+
+    .detail-item span {
+        display: block;
+        font-size: 13px;
+        color: #64748b;
+        margin-bottom: 10px;
+    }
+
+    .detail-item strong {
+        font-size: 15px;
+        line-height: 1.5;
+    }
+
+    .request-description {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        padding: 20px;
+        border-radius: 10px;
+        margin-top: 20px;
+        line-height: 1.8;
+        overflow-wrap: anywhere;
+    }
+
+    .status-label {
+        display: inline-block;
+        padding: 8px 14px;
+        background: #dbeafe;
+        color: #1d4ed8;
+        border-radius: 20px;
+        font-size: 13px;
+        font-weight: bold;
+    }
+
+    .status-plan_pending,
+    .status-clarification_required {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .status-approved,
+    .status-live {
+        background: #dcfce7;
+        color: #166534;
+    }
+
+    .status-failed,
+    .status-needs_human {
+        background: #fee2e2;
+        color: #991b1b;
+    }
+
+    .back-btn {
+        background: #64748b;
+    }
+
+    .back-btn:hover {
+        background: #475569;
+    }
+
+    /* Messages */
+
+    .request-message {
+        padding: 15px 20px;
+        margin-bottom: 20px;
+        border-radius: 8px;
+        background: #dcfce7;
+        color: #166534;
+        line-height: 1.6;
+    }
+
+    .request-message.error {
+        background: #fee2e2;
+        color: #991b1b;
+    }
+
+    .request-message.warning {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .request-message.info {
+        background: #dbeafe;
+        color: #1d4ed8;
+    }
+
+    /* AI Plan */
+
+    .plan-heading {
+        margin-top: 25px;
+        margin-bottom: 10px;
+        font-size: 17px;
+    }
+
+    .plan-list {
+        padding-left: 20px;
+    }
+
+    .plan-list li {
+        margin-bottom: 10px;
+        line-height: 1.7;
+    }
+
+    .plan-list li:last-child {
+        margin-bottom: 0;
+    }
+
+    .plan-file {
+        display: inline-block;
+        padding: 5px 10px;
+        border-radius: 5px;
+        background: #e2e8f0;
+        color: #334155;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+
+    /* Plan Status Information */
+
+    .plan-notice {
+        margin-top: 25px;
+        padding: 18px 20px;
+        border-radius: 10px;
+        line-height: 1.8;
+    }
+
+    .plan-notice h3 {
+        margin-bottom: 10px;
+    }
+
+    .plan-notice p {
+        margin-bottom: 8px;
+    }
+
+    .plan-notice p:last-child {
+        margin-bottom: 0;
+    }
+
+    .notice-pending {
+        background: #fef3c7;
+        color: #92400e;
+        border: 1px solid #fde68a;
+    }
+
+    .notice-approved {
+        background: #dcfce7;
+        color: #166534;
+        border: 1px solid #bbf7d0;
+    }
+
+    .notice-rejected {
+        background: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #fecaca;
+    }
+
+    .notice-superseded {
+        background: #f1f5f9;
+        color: #475569;
+        border: 1px solid #e2e8f0;
+    }
+
+    /* Plan Action Buttons */
+
+    .plan-actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-top: 25px;
+    }
+
+    .approve-btn {
+        background: #15803d;
+        color: #ffffff;
+    }
+
+    .approve-btn:hover {
+        background: #166534;
+    }
+
+    .regenerate-btn {
+        background: #2563eb;
+        color: #ffffff;
+    }
+
+    .regenerate-btn:hover {
+        background: #1d4ed8;
+    }
+
+    .reject-btn {
+        background: #dc2626;
+        color: #ffffff;
+    }
+
+    .reject-btn:hover {
+        background: #b91c1c;
+    }
+
+    .generate-btn {
+        background: #2563eb;
+        color: #ffffff;
+    }
+
+    .generate-btn:hover {
+        background: #1d4ed8;
+    }
+
+    .approval-note {
+        margin-top: 15px;
+        font-size: 13px;
+        line-height: 1.6;
+        color: #64748b;
+    }
+
+    /* Responsive Layout */
+
+    @media (max-width: 900px) {
+
+        .detail-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+    }
+
+    @media (max-width: 600px) {
+
+        .detail-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .plan-actions {
+            flex-direction: column;
+            align-items: stretch;
+        }
+
+        .plan-actions .btn {
+            width: 100%;
+            text-align: center;
+        }
+
+    }
+
+</style>
+
+
+<!-- ====================================== -->
+<!-- Page Header -->
+<!-- ====================================== -->
+
+<div class="detail-header">
+
+    <div>
+
+        <h1>
+
+            Change Request #{{ change_request.pk }}
+
+        </h1>
+
+        <p class="subtitle">
+
+            {{ change_request.title }}
+
+        </p>
+
+    </div>
+
+
+    <div style="
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+">
+
+    <a href="{% url 'run_log' change_request.pk %}"
+       class="btn"
+       style="background: #2563eb;">
+
+        View AI Run Log
+
+    </a>
+
+    <a href="{% url 'request_list' %}"
+       class="btn back-btn">
+
+        Back to Requests
+
+    </a>
+
+</div>
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Success and Error Messages -->
+<!-- ====================================== -->
+
+{% for message in messages %}
+
+    <div class="request-message {{ message.tags }}"
+         role="status">
+
+        {{ message }}
+
+    </div>
+
+{% endfor %}
+
+
+<!-- ====================================== -->
+<!-- Request Information -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>Request Information</h2>
+
+    <p>
+
+        <span class="status-label status-{{ change_request.status }}">
+
+            {{ change_request.get_status_display }}
+
+        </span>
+
+    </p>
+
+
+    <div class="detail-grid">
+
+        <div class="detail-item">
+
+            <span>Workspace</span>
+
+            <strong>
+
+                {{ workspace.name }}
+
+            </strong>
+
+        </div>
+
+
+        <div class="detail-item">
+
+            <span>Client Website</span>
+
+            <strong>
+
+                {% if change_request.site %}
+
+                    {{ change_request.site.site_name }}
+
+                {% else %}
+
+                    Not identified
+
+                {% endif %}
+
+            </strong>
+
+        </div>
+
+
+        <div class="detail-item">
+
+            <span>Request Source</span>
+
+            <strong>
+
+                {{ change_request.get_source_display }}
+
+            </strong>
+
+        </div>
+
+
+        <div class="detail-item">
+
+            <span>Requester Email</span>
+
+            <strong>
+
+                {{ change_request.requester_email|default:"Not provided" }}
+
+            </strong>
+
+        </div>
+
+
+        <div class="detail-item">
+
+            <span>Target Page</span>
+
+            <strong>
+
+                {{ change_request.target_page|default:"Not identified" }}
+
+            </strong>
+
+        </div>
+
+
+        <div class="detail-item">
+
+            <span>Created By</span>
+
+            <strong>
+
+                {% if change_request.created_by %}
+
+                    {{ change_request.created_by.username }}
+
+                {% else %}
+
+                    {{ change_request.get_source_display }}
+
+                {% endif %}
+
+            </strong>
+
+        </div>
+
+
+        <div class="detail-item">
+
+            <span>Retry Count</span>
+
+            <strong>
+
+                {{ change_request.retry_count }}
+
+            </strong>
+
+        </div>
+
+
+        <div class="detail-item">
+
+            <span>Created At</span>
+
+            <strong>
+
+                {{ change_request.created_at|date:"d M Y, H:i" }}
+
+            </strong>
+
+        </div>
+
+
+        <div class="detail-item">
+
+            <span>Last Updated</span>
+
+            <strong>
+
+                {{ change_request.updated_at|date:"d M Y, H:i" }}
+
+            </strong>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Original Client Request -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>Request Description</h2>
+
+    <p class="subtitle">
+
+        Original client request and clarification details.
+
+    </p>
+
+    <div class="request-description">
+
+        {{ change_request.description|linebreaksbr }}
+
+    </div>
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Client Website Information -->
+<!-- ====================================== -->
+
+{% if change_request.site %}
+
+    <div class="dashboard-card">
+
+        <h2>Client Website</h2>
+
+        <div class="detail-grid">
+
+            <div class="detail-item">
+
+                <span>Website</span>
+
+                <strong>
+
+                    {{ change_request.site.site_name }}
+
+                </strong>
+
+            </div>
+
+
+            <div class="detail-item">
+
+                <span>Repository</span>
+
+                <strong>
+
+                    {{ change_request.site.github_owner }}/{{ change_request.site.github_repo }}
+
+                </strong>
+
+            </div>
+
+
+            <div class="detail-item">
+
+                <span>Default Branch</span>
+
+                <strong>
+
+                    {{ change_request.site.github_branch }}
+
+                </strong>
+
+            </div>
+
+
+            <div class="detail-item">
+
+                <span>Client Name</span>
+
+                <strong>
+
+                    {{ change_request.site.client_name }}
+
+                </strong>
+
+            </div>
+
+
+            <div class="detail-item">
+
+                <span>Client Email</span>
+
+                <strong>
+
+                    {{ change_request.site.client_email }}
+
+                </strong>
+
+            </div>
+
+
+            <div class="detail-item">
+
+                <span>Live Website</span>
+
+                <strong>
+
+                    <a href="{{ change_request.site.live_url }}"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       style="color: #2563eb;">
+
+                        Open Live Website
+
+                    </a>
+
+                </strong>
+
+            </div>
+
+        </div>
+
+    </div>
+
+{% endif %}
+
+
+<!-- ====================================== -->
+<!-- AI Generated Change Plan -->
+<!-- ====================================== -->
+
+<div class="dashboard-card">
+
+    <h2>AI Generated Change Plan</h2>
+
+    <p class="subtitle">
+
+        Review the proposed website modifications
+        before authorizing AI execution.
+
+    </p>
+
+
+    {% if latest_plan %}
+
+
+        <!-- Plan Information -->
+
+        <div class="detail-grid">
+
+            <div class="detail-item">
+
+                <span>Plan Version</span>
+
+                <strong>
+
+                    Version {{ latest_plan.version_number }}
+
+                </strong>
+
+            </div>
+
+
+            <div class="detail-item">
+
+                <span>Plan Status</span>
+
+                <strong>
+
+                    {{ latest_plan.get_status_display }}
+
+                </strong>
+
+            </div>
+
+
+            <div class="detail-item">
+
+                <span>Generated At</span>
+
+                <strong>
+
+                    {{ latest_plan.created_at|date:"d M Y, H:i" }}
+
+                </strong>
+
+            </div>
+
+        </div>
+
+
+        <!-- Plan Summary -->
+
+        <h3 class="plan-heading">
+
+            Plan Summary
+
+        </h3>
+
+        <div class="request-description">
+
+            {{ latest_plan.summary|linebreaksbr }}
+
+        </div>
+
+
+        <!-- Target Pages -->
+
+        <h3 class="plan-heading">
+
+            Target Pages
+
+        </h3>
+
+        <div class="request-description">
+
+            {% if latest_plan.target_pages %}
+
+                <ul class="plan-list">
+
+                    {% for page in latest_plan.target_pages %}
+
+                        <li>
+
+                            <code class="plan-file">
+
+                                {{ page }}
+
+                            </code>
+
+                        </li>
+
+                    {% endfor %}
+
+                </ul>
+
+            {% else %}
+
+                <p>No target pages specified.</p>
+
+            {% endif %}
+
+        </div>
+
+
+        <!-- Target Files -->
+
+        <h3 class="plan-heading">
+
+            Target Files
+
+        </h3>
+
+        <div class="request-description">
+
+            {% if latest_plan.target_files %}
+
+                <ul class="plan-list">
+
+                    {% for file in latest_plan.target_files %}
+
+                        <li>
+
+                            <code class="plan-file">
+
+                                {{ file }}
+
+                            </code>
+
+                        </li>
+
+                    {% endfor %}
+
+                </ul>
+
+            {% else %}
+
+                <p>No target files specified.</p>
+
+            {% endif %}
+
+        </div>
+
+
+        <!-- Planned Changes -->
+
+        <h3 class="plan-heading">
+
+            Planned Changes
+
+        </h3>
+
+        <div class="request-description">
+
+            {% if latest_plan.planned_changes %}
+
+                <ol class="plan-list">
+
+                    {% for change in latest_plan.planned_changes %}
+
+                        <li>
+
+                            {{ change }}
+
+                        </li>
+
+                    {% endfor %}
+
+                </ol>
+
+            {% else %}
+
+                <p>No planned changes specified.</p>
+
+            {% endif %}
+
+        </div>
+
+
+        <!-- ====================================== -->
+        <!-- Draft Plan -->
+        <!-- ====================================== -->
+
+        {% if latest_plan.status == 'draft' and change_request.status == 'plan_ready' %}
+
+            <div class="plan-notice notice-pending">
+
+                <h3>Awaiting Editor Approval</h3>
+
+                <p>
+
+                    The AI-generated change plan is ready
+                    for review.
+
+                </p>
+
+                <p>
+
+                    Website files have not been modified.
+                    An Editor must approve this plan
+                    before AI execution can begin.
+
+                </p>
+
+            </div>
+
+
+            <!-- Editor Only Actions -->
+
+            {% if membership.role == 'editor' %}
+
+                <form method="POST"
+                      action="{% url 'plan_action' change_request.pk %}"
+                      class="plan-actions">
+
+                    {% csrf_token %}
+
+
+                    <input type="hidden"
+                           name="plan_id"
+                           value="{{ latest_plan.pk }}">
+
+
+                    <!-- Approve Plan -->
+
+                    <button type="submit"
+                            name="action"
+                            value="approve"
+                            class="btn approve-btn"
+                            onclick="return confirm('Are you sure you want to approve this change plan?');">
+
+                        Approve Plan
+
+                    </button>
+
+
+                    <!-- Regenerate Plan -->
+
+                    <button type="submit"
+                            name="action"
+                            value="regenerate"
+                            class="btn regenerate-btn"
+                            onclick="return confirm('Generate a new version of this plan? The current version will be superseded.');">
+
+                        Regenerate Plan
+
+                    </button>
+
+
+                    <!-- Reject Plan -->
+
+                    <button type="submit"
+                            name="action"
+                            value="reject"
+                            class="btn reject-btn"
+                            onclick="return confirm('Are you sure you want to reject this change plan?');">
+
+                        Reject Plan
+
+                    </button>
+
+                </form>
+
+
+                <p class="approval-note">
+
+                    Approving the plan authorizes the proposed
+                    changes. It does not immediately modify
+                    or deploy the website.
+
+                </p>
+
+            {% else %}
+
+                <p class="approval-note">
+
+                    Only an Editor can approve, regenerate
+                    or reject this change plan.
+
+                </p>
+
+            {% endif %}
+
+
+        <!-- ====================================== -->
+        <!-- Approved Plan -->
+        <!-- ====================================== -->
+
+        {% elif latest_plan.status == 'approved' %}
+
+            <div class="plan-notice notice-approved">
+
+                <h3>Plan Approved</h3>
+
+                <p>
+
+                    <strong>Approved by:</strong>
+
+                    {{ latest_plan.approved_by.username }}
+
+                </p>
+
+                <p>
+
+                    <strong>Approved at:</strong>
+
+                    {{ latest_plan.approved_at|date:"d M Y, H:i" }}
+
+                </p>
+
+                <p>
+
+                    <strong>Approved version:</strong>
+
+                    Version {{ latest_plan.version_number }}
+
+                </p>
+
+                <p>
+
+                    This plan is authorized for AI execution.
+
+                </p>
+
+                <p>
+
+                    The approved plan cannot be silently
+                    modified or replaced.
+
+                </p>
+
+            </div>
+
+
+        <!-- ====================================== -->
+        <!-- Rejected Plan -->
+        <!-- ====================================== -->
+
+        {% elif latest_plan.status == 'rejected' %}
+
+            <div class="plan-notice notice-rejected">
+
+                <h3>Plan Rejected</h3>
+
+                <p>
+
+                    This change plan has been rejected
+                    by an Editor.
+
+                </p>
+
+                <p>
+
+                    The rejected plan cannot be executed.
+                    A new plan must be generated and approved.
+
+                </p>
+
+            </div>
+
+
+        <!-- ====================================== -->
+        <!-- Superseded Plan -->
+        <!-- ====================================== -->
+
+        {% elif latest_plan.status == 'superseded' %}
+
+            <div class="plan-notice notice-superseded">
+
+                <h3>Plan Superseded</h3>
+
+                <p>
+
+                    This version is no longer active.
+
+                </p>
+
+                <p>
+
+                    A new plan must be reviewed and approved
+                    before AI execution.
+
+                </p>
+
+            </div>
+
+        {% endif %}
+
+
+    {% else %}
+
+        <!-- No Plan Available -->
+
+        <div class="request-description">
+
+            <p>
+
+                An AI change plan has not been generated
+                for this request yet.
+
+            </p>
+
+        </div>
+
+    {% endif %}
+
+</div>
+
+
+<!-- ====================================== -->
+<!-- Generate New AI Plan -->
+<!-- ====================================== -->
+
+{% if membership.role == 'editor' and change_request.status == 'plan_pending' and change_request.site and change_request.target_page %}
+
+    <div class="dashboard-card">
+
+        <h2>Generate Change Plan</h2>
+
+        <p class="subtitle">
+
+            Generate a new AI change plan using the
+            client request and identified website files.
+
+        </p>
+
+
+        <form method="POST"
+              action="{% url 'plan_action' change_request.pk %}">
+
+            {% csrf_token %}
+
+            <button type="submit"
+                    name="action"
+                    value="generate"
+                    class="btn generate-btn">
+
+                Generate AI Plan
+
+            </button>
+
+        </form>
+
+
+        <p class="approval-note">
+
+            AI planning is read-only.
+            No website files will be modified
+            during this process.
+
+        </p>
+
+    </div>
+
+{% endif %}
+
+
+<!-- ====================================== -->
+<!-- Clarification Required -->
+<!-- ====================================== -->
+
+{% if change_request.status == 'clarification_required' %}
+
+    <div class="dashboard-card">
+
+        <h2>Client Clarification Required</h2>
+
+        <div class="plan-notice notice-pending">
+
+            <p>
+
+                Additional information is required
+                before AI planning can continue.
+
+            </p>
+
+            <p>
+
+                Website modifications cannot proceed
+                until the request has been clarified.
+
+            </p>
+
+        </div>
+
+    </div>
+
+{% endif %}
+
+
+{% endblock %}

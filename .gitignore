@@ -2,10 +2,12 @@
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
 
 # Virtual environments
 venv/
 .venv/
+env/
 
 # Environment variables and credentials
 .env
@@ -13,9 +15,19 @@ venv/
 !.env.example
 credentials.json
 token.json
+*.pem
+*.key
+
+# Local databases and backups
+db.sqlite3
+*.sqlite3
+*.sqlite3-journal
+*.sql
+*.dump
+*.backup
+backups/
 
 # Django generated files
-db.sqlite3
 staticfiles/
 media/
 *.log
@@ -30,6 +42,7 @@ htmlcov/
 
 # VS Code configuration
 .vscode/
+.idea/
 
 # Operating system files
 .DS_Store

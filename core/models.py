@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 from django.conf import settings
+from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
 
 
@@ -204,6 +207,12 @@ class ClientSite(WorkspaceScopedModel):
         )
 
 
+class CredentialConnectionStatus(models.TextChoices):
+    NOT_TESTED = 'not_tested', 'Not Tested'
+    CONNECTED = 'connected', 'Connected'
+    FAILED = 'failed', 'Failed'
+
+
 # ==========================================
 # 5. Mailbox
 # ==========================================
@@ -228,6 +237,20 @@ class Mailbox(WorkspaceScopedModel):
 
     credential_alias = models.CharField(max_length=100)
 
+    encrypted_app_password = models.TextField(
+        blank=True,
+        default='',
+        editable=False
+    )
+
+    connection_status = models.CharField(
+        max_length=20,
+        choices=CredentialConnectionStatus.choices,
+        default=CredentialConnectionStatus.NOT_TESTED
+    )
+
+    last_tested_at = models.DateTimeField(null=True, blank=True)
+
     last_uid = models.PositiveBigIntegerField(default=0)
 
     uid_validity = models.PositiveBigIntegerField(default=0)
@@ -240,6 +263,9 @@ class Mailbox(WorkspaceScopedModel):
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # Legacy records can remain null until their next update.
+    updated_at = models.DateTimeField(auto_now=True, null=True)
 
     def __str__(self):
         return self.email_address
@@ -618,6 +644,12 @@ class AIRun(WorkspaceScopedModel):
     )
 
     tool_call_count = models.PositiveIntegerField(default=0)
+
+    execution_limits = models.JSONField(default=dict, blank=True)
+
+    ai_round_count = models.PositiveIntegerField(default=0)
+
+    termination_reason = models.CharField(max_length=100, blank=True, default='')
 
     execution_seconds = models.DecimalField(
         max_digits=12,
@@ -1107,3 +1139,117 @@ class HealthIssue(WorkspaceScopedModel):
 
     def __str__(self):
         return f"{self.issue_type} - {self.page_path}"
+
+
+# ==========================================
+# 19. GitHub Credential
+# ==========================================
+
+class GitHubCredential(WorkspaceScopedModel):
+
+    github_owner = models.CharField(max_length=150)
+
+    encrypted_token = models.TextField(blank=True, default='', editable=False)
+
+    is_active = models.BooleanField(default=True)
+
+    connection_status = models.CharField(
+        max_length=20,
+        choices=CredentialConnectionStatus.choices,
+        default=CredentialConnectionStatus.NOT_TESTED
+    )
+
+    last_tested_at = models.DateTimeField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['workspace'],
+                name='unique_workspace_github_credential'
+            )
+        ]
+
+    def __str__(self):
+        return f"GitHub credential for workspace {self.workspace_id}"
+
+
+# ==========================================
+# 20. AI Execution Settings
+# ==========================================
+
+class AIExecutionSettings(WorkspaceScopedModel):
+
+    max_tool_calls = models.PositiveIntegerField(
+        default=25, validators=[MinValueValidator(1)]
+    )
+
+    max_ai_rounds = models.PositiveIntegerField(
+        default=15, validators=[MinValueValidator(1)]
+    )
+
+    max_execution_seconds = models.PositiveIntegerField(
+        default=180, validators=[MinValueValidator(1)]
+    )
+
+    max_output_tokens = models.PositiveIntegerField(
+        default=8192, validators=[MinValueValidator(1)]
+    )
+
+    max_estimated_cost = models.DecimalField(
+        max_digits=12,
+        decimal_places=6,
+        default=Decimal('0.25'),
+        validators=[MinValueValidator(Decimal('0.000001'))]
+    )
+
+    max_auto_fix_attempts = models.PositiveIntegerField(
+        default=1, validators=[MaxValueValidator(1)]
+    )
+
+    max_concurrent_runs_per_site = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)]
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['workspace'],
+                name='unique_workspace_ai_execution_settings'
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(max_tool_calls__gte=1)
+                    & models.Q(max_ai_rounds__gte=1)
+                    & models.Q(max_execution_seconds__gte=1)
+                    & models.Q(max_output_tokens__gte=1)
+                    & models.Q(max_estimated_cost__gt=0)
+                    & models.Q(max_auto_fix_attempts__gte=0)
+                    & models.Q(max_auto_fix_attempts__lte=1)
+                    & models.Q(max_concurrent_runs_per_site__gte=1)
+                ),
+                name='valid_ai_execution_limits'
+            )
+        ]
+
+    def __str__(self):
+        return f"AI execution settings for workspace {self.workspace_id}"
+
+    def limits_snapshot(self):
+        """Return a JSON-compatible copy of the current execution limits."""
+        return {
+            'max_tool_calls': self.max_tool_calls,
+            'max_ai_rounds': self.max_ai_rounds,
+            'max_execution_seconds': self.max_execution_seconds,
+            'max_output_tokens': self.max_output_tokens,
+            'max_estimated_cost': str(self.max_estimated_cost),
+            'max_auto_fix_attempts': self.max_auto_fix_attempts,
+            'max_concurrent_runs_per_site': self.max_concurrent_runs_per_site,
+        }

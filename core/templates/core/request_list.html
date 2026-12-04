@@ -1,0 +1,440 @@
+{% extends 'core/base.html' %}
+
+{% block title %}
+    Change Requests | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<style>
+
+    .page-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        flex-wrap: wrap;
+        margin-bottom: 25px;
+    }
+
+    .page-header .subtitle {
+        margin-bottom: 0;
+    }
+
+    .filter-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 15px;
+    }
+
+    .filter-actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 20px;
+        flex-wrap: wrap;
+    }
+
+    .secondary-btn {
+        background: #64748b;
+    }
+
+    .secondary-btn:hover {
+        background: #475569;
+    }
+
+    .table-wrapper {
+        overflow-x: auto;
+    }
+
+    .request-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: 14px;
+    }
+
+    .request-table th {
+        padding: 15px;
+        background: #f8fafc;
+        color: #475569;
+        white-space: nowrap;
+    }
+
+    .request-table td {
+        padding: 16px 15px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .request-table tr:hover {
+        background: #f8fafc;
+    }
+
+    .status-badge {
+        display: inline-block;
+        padding: 6px 10px;
+        border-radius: 20px;
+        background: #dbeafe;
+        color: #1d4ed8;
+        font-size: 12px;
+        font-weight: bold;
+        white-space: nowrap;
+    }
+
+    .status-plan_pending,
+    .status-clarification_required {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .status-live,
+    .status-approved {
+        background: #dcfce7;
+        color: #166534;
+    }
+
+    .status-failed,
+    .status-needs_human {
+        background: #fee2e2;
+        color: #991b1b;
+    }
+
+    .small-btn {
+        padding: 8px 12px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    .request-message {
+        padding: 15px;
+        background: #dcfce7;
+        color: #166534;
+        border-radius: 8px;
+        margin-bottom: 20px;
+    }
+
+    .empty-state {
+        padding: 40px 15px;
+        text-align: center;
+        color: var(--muted);
+    }
+
+    @media (max-width: 768px) {
+
+        .filter-grid {
+            grid-template-columns: 1fr;
+        }
+
+    }
+
+</style>
+
+
+<div class="page-header">
+
+    <div>
+
+        <h1>Change Requests</h1>
+
+        <p class="subtitle">
+
+            Manage website change requests for
+            {{ workspace.name }}.
+
+        </p>
+
+    </div>
+
+    {% if membership.role == 'editor' %}
+
+        <a href="{% url 'create_request' %}"
+           class="btn">
+
+            + New Request
+
+        </a>
+
+    {% endif %}
+
+</div>
+
+
+{% for message in messages %}
+
+    <div class="request-message" role="status">
+
+        {{ message }}
+
+    </div>
+
+{% endfor %}
+
+
+<!-- Request Filters -->
+
+<div class="dashboard-card">
+
+    <h2>Filter Requests</h2>
+
+    <form method="GET"
+          action="{% url 'request_list' %}">
+
+        <div class="filter-grid">
+
+            <div>
+
+                <label for="site">Website</label>
+
+                <select name="site" id="site">
+
+                    <option value="">All Websites</option>
+
+                    {% for website in websites %}
+
+                        <option value="{{ website.pk }}"
+                            {% if selected_site == website.pk|stringformat:"s" %}
+                                selected
+                            {% endif %}>
+
+                            {{ website.site_name }}
+
+                        </option>
+
+                    {% endfor %}
+
+                </select>
+
+            </div>
+
+
+            <div>
+
+                <label for="status">Status</label>
+
+                <select name="status" id="status">
+
+                    <option value="">All Statuses</option>
+
+                    {% for value, label in status_choices %}
+
+                        <option value="{{ value }}"
+                            {% if selected_status == value %}
+                                selected
+                            {% endif %}>
+
+                            {{ label }}
+
+                        </option>
+
+                    {% endfor %}
+
+                </select>
+
+            </div>
+
+
+            <div>
+
+                <label for="source">Source</label>
+
+                <select name="source" id="source">
+
+                    <option value="">All Sources</option>
+
+                    {% for value, label in source_choices %}
+
+                        <option value="{{ value }}"
+                            {% if selected_source == value %}
+                                selected
+                            {% endif %}>
+
+                            {{ label }}
+
+                        </option>
+
+                    {% endfor %}
+
+                </select>
+
+            </div>
+
+        </div>
+
+
+        <div class="filter-actions">
+
+            <button type="submit" class="btn">
+
+                Apply Filters
+
+            </button>
+
+            <a href="{% url 'request_list' %}"
+               class="btn secondary-btn">
+
+                Clear Filters
+
+            </a>
+
+        </div>
+
+    </form>
+
+</div>
+
+
+<!-- Change Request Table -->
+
+<div class="dashboard-card">
+
+    <h2>Website Change Requests</h2>
+
+    <p class="subtitle">
+
+        Total matching requests: {{ change_requests|length }}
+
+    </p>
+
+
+    {% if change_requests %}
+
+        <div class="table-wrapper">
+
+            <table class="request-table">
+
+                <thead>
+
+                    <tr>
+
+                        <th>ID</th>
+
+                        <th>Request</th>
+
+                        <th>Website</th>
+
+                        <th>Source</th>
+
+                        <th>Requester Email</th>
+
+                        <th>Status</th>
+
+                        <th>Retries</th>
+
+                        <th>Created</th>
+
+                        <th>Updated</th>
+
+                        <th>Action</th>
+
+                    </tr>
+
+                </thead>
+
+
+                <tbody>
+
+                    {% for change in change_requests %}
+
+                        <tr>
+
+                            <td>#{{ change.pk }}</td>
+
+                            <td>
+                                <strong>{{ change.title }}</strong>
+                            </td>
+
+                            <td>
+
+                                {% if change.site %}
+
+                                    {{ change.site.site_name }}
+
+                                {% else %}
+
+                                    Not identified
+
+                                {% endif %}
+
+                            </td>
+
+                            <td>{{ change.get_source_display }}</td>
+
+                            <td>
+                                {{ change.requester_email|default:"—" }}
+                            </td>
+
+                            <td>
+
+                                <span class="status-badge status-{{ change.status }}">
+
+                                    {{ change.get_status_display }}
+
+                                </span>
+
+                            </td>
+
+                            <td>{{ change.retry_count }}</td>
+
+                            <td>
+
+                                {{ change.created_at|date:"d M Y, H:i" }}
+
+                            </td>
+
+                            <td>
+
+                                {{ change.updated_at|date:"d M Y, H:i" }}
+
+                            </td>
+
+                            <td>
+
+                                <a href="{% url 'request_detail' change.pk %}"
+                                   class="btn small-btn">
+
+                                    View Details
+
+                                </a>
+
+                            </td>
+
+                        </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    {% else %}
+
+        <div class="empty-state">
+
+            <h2>No change requests found</h2>
+
+            <p>
+
+                No requests match the current filters.
+
+            </p>
+
+            {% if membership.role == 'editor' %}
+
+                <a href="{% url 'create_request' %}"
+                   class="btn"
+                   style="margin-top: 20px;">
+
+                    Create Request
+
+                </a>
+
+            {% endif %}
+
+        </div>
+
+    {% endif %}
+
+</div>
+
+{% endblock %}
