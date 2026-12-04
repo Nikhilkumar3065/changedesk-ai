@@ -1,0 +1,42 @@
+{% extends 'core/base.html' %}
+
+{% block title %}
+Create Agency | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<div class="auth-card">
+
+    <h1>Create Your Agency</h1>
+
+    <p class="subtitle">
+        Create your ChangeDesk AI account and start
+        managing client websites with AI.
+    </p>
+
+    <form method="POST">
+
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <button type="submit" class="btn btn-full">
+            Create Agency
+        </button>
+
+    </form>
+
+    <div class="auth-footer">
+
+        Already have an account?
+
+        <a href="{% url 'login' %}">
+            Sign In
+        </a>
+
+    </div>
+
+</div>
+
+{% endblock %}

@@ -1,0 +1,192 @@
+
+{% extends 'core/base.html' %}
+
+{% block title %}
+Client Websites | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<style>
+
+    .page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 20px;
+        margin-bottom: 25px;
+    }
+
+    .site-grid {
+        display: grid;
+        grid-template-columns:
+            repeat(auto-fit, minmax(300px, 1fr));
+        gap: 20px;
+    }
+
+    .site-card {
+        background: white;
+        padding: 25px;
+        border-radius: 14px;
+        border: 1px solid #e2e8f0;
+    }
+
+    .site-card h2 {
+        color: #0f172a;
+        margin-bottom: 20px;
+    }
+
+    .site-card p {
+        font-size: 14px;
+        line-height: 1.8;
+        overflow-wrap: anywhere;
+    }
+
+    .site-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 25px;
+    }
+
+    .site-actions a,
+    .page-header a {
+        text-decoration: none;
+        display: inline-block;
+    }
+
+    .secondary-btn {
+        background: #e2e8f0;
+        color: #1e293b;
+    }
+
+    .secondary-btn:hover {
+        background: #cbd5e1;
+    }
+
+    .success-message {
+        background: #dcfce7;
+        color: #166534;
+        padding: 15px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+    }
+
+</style>
+
+<div class="page-header">
+
+    <div>
+
+        <h1>Client Websites</h1>
+
+        <p class="subtitle">
+            Manage websites belonging to {{ workspace.name }}.
+        </p>
+
+    </div>
+
+    {% if membership.role == 'admin' %}
+
+        <a href="{% url 'add_site' %}" class="btn">
+            + Add Website
+        </a>
+
+    {% endif %}
+
+</div>
+
+{% for message in messages %}
+
+    <div class="success-message">
+        {{ message }}
+    </div>
+
+{% endfor %}
+
+<div class="site-grid">
+
+    {% for site in sites %}
+
+        <div class="site-card">
+
+            <h2>{{ site.site_name }}</h2>
+
+            <p>
+                <strong>Client:</strong>
+                {{ site.client_name }}
+            </p>
+
+            <p>
+                <strong>Email:</strong>
+                {{ site.client_email }}
+            </p>
+
+            <p>
+                <strong>Repository:</strong>
+                {{ site.github_owner }}/{{ site.github_repo }}
+            </p>
+
+            <p>
+                <strong>Branch:</strong>
+                {{ site.github_branch }}
+            </p>
+
+            <p>
+                <strong>Status:</strong>
+
+                {% if site.is_active %}
+                    Active
+                {% else %}
+                    Inactive
+                {% endif %}
+            </p>
+
+            <div class="site-actions">
+
+                <a href="{{ site.live_url }}"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="btn">
+                    Live Website
+                </a>
+
+                <a href="{{ site.repository_url }}"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="btn secondary-btn">
+                    GitHub
+                </a>
+
+                {% if membership.role == 'admin' %}
+
+                    <a href="{% url 'edit_site' site.id %}"
+                       class="btn secondary-btn">
+                        Edit
+                    </a>
+
+                {% endif %}
+
+            </div>
+
+        </div>
+
+    {% empty %}
+
+        <div class="dashboard-card">
+
+            <h2>No websites registered</h2>
+
+            <p>
+                Your agency has not registered any
+                client websites yet.
+            </p>
+
+        </div>
+
+    {% endfor %}
+
+</div>
+
+{% endblock %}

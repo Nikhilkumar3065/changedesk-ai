@@ -1,0 +1,156 @@
+
+{% extends 'core/base.html' %}
+
+{% block title %}
+Accept Invitation | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<div class="auth-card">
+
+    {% if invalid_invitation %}
+
+        <h1>Invalid Invitation</h1>
+
+        <p class="subtitle">
+
+            This invitation has expired, has already been
+            accepted, or is no longer valid.
+
+            Please contact your agency administrator.
+
+        </p>
+
+        <a href="{% url 'login' %}">
+            Return to Sign In
+        </a>
+
+    {% else %}
+
+        <h1>Join Your Agency</h1>
+
+        <p class="subtitle">
+
+            You have been invited to join ChangeDesk AI.
+
+        </p>
+
+        <p>
+            <strong>Agency:</strong>
+            {{ invitation.workspace.name }}
+        </p>
+
+        <p style="margin-top: 12px;">
+
+            <strong>Email:</strong>
+            {{ invitation.email }}
+
+        </p>
+
+        <p style="margin-top: 12px;">
+
+            <strong>Assigned Role:</strong>
+
+            <span class="role-badge">
+
+                {{ invitation.get_role_display }}
+
+            </span>
+
+        </p>
+
+        {% if error %}
+
+            <p style="color: #dc2626; margin-top: 15px;">
+
+                {{ error }}
+
+            </p>
+
+        {% endif %}
+
+        {% if user.is_authenticated %}
+
+            {% if user.email|lower == invitation.email|lower %}
+
+                <form method="POST">
+
+                    {% csrf_token %}
+
+                    <button type="submit"
+                            class="btn btn-full">
+
+                        Accept Invitation
+
+                    </button>
+
+                </form>
+
+            {% else %}
+
+                <p class="subtitle" style="margin-top: 20px;">
+
+                    You are signed in using a different email
+                    address. Sign out, then reopen this
+                    invitation link.
+
+                </p>
+
+                <form method="POST"
+                      action="{% url 'logout' %}">
+
+                    {% csrf_token %}
+
+                    <button type="submit"
+                            class="btn btn-full">
+
+                        Sign Out
+
+                    </button>
+
+                </form>
+
+            {% endif %}
+
+        {% elif existing_account %}
+
+            <p class="subtitle" style="margin-top: 20px;">
+
+                An account already exists for this email.
+                Sign in and then reopen your invitation link.
+
+            </p>
+
+            <a href="{% url 'login' %}"
+               target="_blank"
+               rel="noopener noreferrer">
+
+                Sign In
+
+            </a>
+
+        {% else %}
+
+            <form method="POST">
+
+                {% csrf_token %}
+
+                {{ form.as_p }}
+
+                <button type="submit"
+                        class="btn btn-full">
+
+                    Create Account and Join Agency
+
+                </button>
+
+            </form>
+
+        {% endif %}
+
+    {% endif %}
+
+</div>
+
+{% endblock %}

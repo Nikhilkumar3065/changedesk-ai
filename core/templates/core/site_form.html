@@ -1,0 +1,66 @@
+
+{% extends 'core/base.html' %}
+
+{% block title %}
+Manage Website | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<style>
+
+    select {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: white;
+    }
+
+    .website-form {
+        max-width: 650px;
+        margin: auto;
+    }
+
+</style>
+
+<div class="dashboard-card website-form">
+
+    {% if site %}
+
+        <h1>Edit Website</h1>
+
+    {% else %}
+
+        <h1>Add Client Website</h1>
+
+    {% endif %}
+
+    <p class="subtitle">
+        Register website information for {{ workspace.name }}.
+    </p>
+
+    <form method="POST">
+
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <div style="margin-top: 25px;">
+
+            <button type="submit" class="btn">
+                Save Website
+            </button>
+
+            <a href="{% url 'client_sites' %}"
+               style="margin-left: 15px;">
+                Cancel
+            </a>
+
+        </div>
+
+    </form>
+
+</div>
+
+{% endblock %}

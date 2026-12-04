@@ -1,0 +1,304 @@
+
+{% extends 'core/base.html' %}
+
+{% block title %}
+Team Members | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<style>
+
+    .team-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 20px;
+    }
+
+    .team-table th,
+    .team-table td {
+        padding: 14px;
+        text-align: left;
+        border-bottom: 1px solid #e2e8f0;
+        font-size: 14px;
+    }
+
+    .team-table th {
+        background: #f8fafc;
+        color: #475569;
+    }
+
+    .table-wrapper {
+        overflow-x: auto;
+    }
+
+    select {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: white;
+    }
+
+    input[type="checkbox"] {
+        width: auto;
+    }
+
+    .invite-box {
+        padding: 20px;
+        margin-top: 20px;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 10px;
+    }
+
+    .alert {
+        padding: 15px;
+        margin-bottom: 15px;
+        background: #f1f5f9;
+        border-radius: 8px;
+    }
+
+    .status {
+        background: #e2e8f0;
+        padding: 5px 10px;
+        border-radius: 15px;
+        font-size: 12px;
+    }
+
+</style>
+
+<div class="dashboard-card">
+
+    <h1>Team Management</h1>
+
+    <p class="subtitle">
+        Manage team members of {{ workspace.name }}.
+    </p>
+
+    <a href="{% url 'home' %}">
+        &larr; Back to Dashboard
+    </a>
+
+</div>
+
+{% for message in messages %}
+
+<div class="alert">
+    {{ message }}
+</div>
+
+{% endfor %}
+
+<div class="dashboard-card">
+
+    <h2>Invite New Member</h2>
+
+    <p class="subtitle">
+        Enter an email address and assign a role.
+    </p>
+
+    <form method="POST">
+
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <button type="submit"
+                class="btn"
+                style="margin-top: 20px;">
+
+            Create Invitation
+
+        </button>
+
+    </form>
+
+    {% if invitation_link %}
+
+    <div class="invite-box">
+
+        <h3>Invitation Created</h3>
+
+        <p>
+            Share this private, one-time link with the invited
+            member. It expires in 48 hours.
+        </p>
+
+        <input type="text"
+               id="invitationLink"
+               value="{{ invitation_link }}"
+               readonly
+               style="margin: 15px 0;">
+
+        <button type="button"
+                class="btn"
+                onclick="copyInvitation()">
+
+            Copy Invitation Link
+
+        </button>
+
+        <span id="copyMessage"></span>
+
+    </div>
+
+    {% endif %}
+
+</div>
+
+<div class="dashboard-card">
+
+    <h2>Team Members</h2>
+
+    <div class="table-wrapper">
+
+        <table class="team-table">
+
+            <thead>
+
+                <tr>
+                    <th>Username</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Joined</th>
+                </tr>
+
+            </thead>
+
+            <tbody>
+
+                {% for member in members %}
+
+                <tr>
+
+                    <td>{{ member.user.username }}</td>
+
+                    <td>{{ member.user.email }}</td>
+
+                    <td>
+                        <span class="role-badge">
+                            {{ member.get_role_display }}
+                        </span>
+                    </td>
+
+                    <td>
+
+                        {% if member.is_active %}
+                            Active
+                        {% else %}
+                            Inactive
+                        {% endif %}
+
+                    </td>
+
+                    <td>{{ member.joined_at|date:"d M Y" }}</td>
+
+                </tr>
+
+                {% empty %}
+
+                <tr>
+                    <td colspan="5">No members found.</td>
+                </tr>
+
+                {% endfor %}
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+</div>
+
+<div class="dashboard-card">
+
+    <h2>Invitation History</h2>
+
+    <div class="table-wrapper">
+
+        <table class="team-table">
+
+            <thead>
+
+                <tr>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Expires At</th>
+                </tr>
+
+            </thead>
+
+            <tbody>
+
+                {% for invitation in invitations %}
+
+                <tr>
+
+                    <td>{{ invitation.email }}</td>
+
+                    <td>{{ invitation.get_role_display }}</td>
+
+                    <td>
+                        <span class="status">
+                            {{ invitation.get_status_display }}
+                        </span>
+                    </td>
+
+                    <td>
+                        {{ invitation.expires_at|date:"d M Y, H:i" }}
+                    </td>
+
+                </tr>
+
+                {% empty %}
+
+                <tr>
+                    <td colspan="4">No invitations created.</td>
+                </tr>
+
+                {% endfor %}
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+</div>
+
+<script>
+
+    async function copyInvitation() {
+
+        const input = document.getElementById(
+            "invitationLink"
+        );
+
+        const message = document.getElementById(
+            "copyMessage"
+        );
+
+        try {
+
+            await navigator.clipboard.writeText(input.value);
+
+            message.textContent = " Link copied!";
+
+        } catch (error) {
+
+            input.select();
+
+            message.textContent =
+                " Press Ctrl+C to copy the selected link.";
+
+        }
+
+    }
+
+</script>
+
+{% endblock %}

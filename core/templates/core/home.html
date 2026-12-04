@@ -1,0 +1,102 @@
+
+{% extends 'core/base.html' %}
+
+{% block title %}
+Dashboard | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<div class="dashboard-card">
+
+    <h1>Welcome, {{ user.username }}</h1>
+
+    <p class="subtitle">
+
+        Manage client websites, change requests
+        and AI-powered website maintenance.
+
+    </p>
+
+    <p>
+
+        <strong>Agency:</strong>
+        {{ workspace.name }}
+
+    </p>
+
+    <p>
+
+        <strong>Email:</strong>
+        {{ user.email }}
+
+    </p>
+
+    <p>
+
+        <strong>Your Role:</strong>
+
+        <span class="role-badge">
+
+            {{ membership.get_role_display }}
+
+        </span>
+
+    </p>
+
+    {% if membership.role == 'admin' %}
+
+        <div style="margin-top: 25px;">
+
+            <a href="{% url 'team_members' %}"
+               class="btn"
+               style="text-decoration: none;
+                      display: inline-block;">
+
+                Manage Team
+
+            </a>
+
+        </div>
+
+    {% endif %}
+
+</div>
+
+<div class="stats-grid">
+
+    <div class="stat-card">
+
+        <h3>Client Websites</h3>
+
+        <h2>{{ total_sites }}</h2>
+
+    </div>
+
+    <div class="stat-card">
+
+        <h3>Change Requests</h3>
+
+        <h2>{{ total_requests }}</h2>
+
+    </div>
+
+    <div class="stat-card">
+
+        <h3>Pending Reviews</h3>
+
+        <h2>{{ pending_reviews }}</h2>
+
+    </div>
+
+    <div class="stat-card">
+
+        <h3>Live Changes</h3>
+
+        <h2>{{ live_changes }}</h2>
+
+    </div>
+
+</div>
+
+{% endblock %}

@@ -1,0 +1,658 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>
+        {% block title %}ChangeDesk AI{% endblock %}
+    </title>
+
+    <style>
+
+        :root {
+            --primary: #2563eb;
+            --primary-dark: #1d4ed8;
+            --sidebar: #0f172a;
+            --background: #f1f5f9;
+            --white: #ffffff;
+            --text: #1e293b;
+            --muted: #64748b;
+            --border: #e2e8f0;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: var(--background);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        a {
+            color: var(--primary);
+        }
+
+        /* Application layout */
+
+        .app-layout {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        .sidebar {
+            width: 250px;
+            flex-shrink: 0;
+            background: var(--sidebar);
+            color: white;
+            padding: 25px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 25px;
+        }
+
+        .brand {
+            font-size: 25px;
+            font-weight: bold;
+            color: white;
+            text-decoration: none;
+        }
+
+        .brand span {
+            color: #38bdf8;
+        }
+
+        .workspace-label {
+            color: #94a3b8;
+            font-size: 11px;
+            letter-spacing: 1.5px;
+            margin-bottom: 15px;
+        }
+
+        .sidebar-menu {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .sidebar-menu a {
+            display: block;
+            padding: 14px 16px;
+            color: #cbd5e1;
+            text-decoration: none;
+            font-size: 14px;
+            border-radius: 8px;
+            transition: background 0.2s;
+        }
+
+        .sidebar-menu a:hover {
+            background: #1e293b;
+            color: white;
+        }
+
+        .sidebar-menu a.active {
+            background: var(--primary);
+            color: white;
+        }
+
+        .sidebar-bottom {
+            margin-top: auto;
+            border-top: 1px solid #334155;
+            padding-top: 20px;
+            overflow-wrap: anywhere;
+        }
+
+        .sidebar-bottom h4 {
+            font-size: 14px;
+            margin-bottom: 8px;
+        }
+
+        .sidebar-bottom p {
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        .main-area {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Top navigation */
+
+        .topbar {
+            background: white;
+            border-bottom: 1px solid var(--border);
+            padding: 18px 30px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+
+        .topbar-title {
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .account-area {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+
+        .account-details {
+            font-size: 14px;
+            overflow-wrap: anywhere;
+        }
+
+        .account-details small {
+            display: block;
+            color: var(--muted);
+            margin-top: 5px;
+        }
+
+        .avatar {
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            background: #dbeafe;
+            color: var(--primary);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 18px;
+        }
+
+        /* Public navigation */
+
+        .public-navbar {
+            background: var(--sidebar);
+            padding: 22px 6%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .public-links {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .public-links a {
+            color: white;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+        /* Main content */
+
+        .container {
+            width: 100%;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 30px;
+            flex: 1;
+        }
+
+        h1 {
+            font-size: 28px;
+            margin-bottom: 12px;
+            color: #0f172a;
+        }
+
+        h2 {
+            font-size: 21px;
+            color: #0f172a;
+        }
+
+        .subtitle {
+            color: var(--muted);
+            margin-bottom: 25px;
+            line-height: 1.6;
+        }
+
+        /* Cards */
+
+        .dashboard-card,
+        .auth-card,
+        .stat-card {
+            background: white;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            box-shadow: 0 3px 10px rgba(15, 23, 42, 0.03);
+        }
+
+        .dashboard-card {
+            padding: 30px;
+            margin-bottom: 25px;
+        }
+
+        .dashboard-card p {
+            margin-top: 12px;
+            line-height: 1.6;
+        }
+
+        .auth-card {
+            max-width: 500px;
+            margin: 40px auto;
+            padding: 35px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns:
+                repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+        }
+
+        .stat-card {
+            padding: 25px;
+            border-top: 3px solid var(--primary);
+        }
+
+        .stat-card h3 {
+            font-size: 14px;
+            color: var(--muted);
+            margin-bottom: 18px;
+        }
+
+        .stat-card h2 {
+            font-size: 32px;
+            color: var(--primary);
+        }
+
+        /* Forms */
+
+        label {
+            display: block;
+            font-size: 14px;
+            font-weight: bold;
+            margin-top: 18px;
+            margin-bottom: 8px;
+        }
+
+        input,
+        select,
+        textarea {
+            width: 100%;
+            padding: 12px 14px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            background: white;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 14px;
+        }
+
+        input[type="checkbox"] {
+            width: auto;
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 120px;
+        }
+
+        input:focus,
+        select:focus,
+        textarea:focus {
+            border-color: var(--primary);
+            outline: 2px solid #bfdbfe;
+        }
+
+        a:focus-visible,
+        button:focus-visible {
+            outline: 3px solid #38bdf8;
+            outline-offset: 3px;
+        }
+
+        /* Buttons */
+
+        .btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 12px 20px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            text-decoration: none;
+            display: inline-block;
+            transition: background 0.2s;
+        }
+
+        .btn:hover {
+            background: var(--primary-dark);
+        }
+
+        .btn-full {
+            width: 100%;
+            margin-top: 25px;
+        }
+
+        .logout-btn {
+            background: #fee2e2;
+            color: #b91c1c;
+        }
+
+        .logout-btn:hover {
+            background: #fecaca;
+        }
+
+        /* Role display */
+
+        .role-badge {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 20px;
+            background: #dbeafe;
+            color: #1d4ed8;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        /* Authentication messages */
+
+        .auth-footer {
+            text-align: center;
+            margin-top: 25px;
+            font-size: 14px;
+        }
+
+        .auth-footer a {
+            color: var(--primary);
+            font-weight: bold;
+            text-decoration: none;
+        }
+
+        .errorlist {
+            color: #dc2626;
+            margin: 8px 0;
+            padding-left: 20px;
+            font-size: 13px;
+        }
+
+        .helptext {
+            display: block;
+            color: var(--muted);
+            font-size: 12px;
+            margin-top: 8px;
+            line-height: 1.6;
+        }
+
+        .helptext ul {
+            padding-left: 20px;
+        }
+
+        /* Footer */
+
+        footer {
+            text-align: center;
+            color: var(--muted);
+            padding: 25px;
+            font-size: 12px;
+        }
+
+        /* Responsive layout */
+
+        @media (max-width: 900px) {
+
+            .app-layout {
+                flex-direction: column;
+            }
+
+            .sidebar {
+                width: 100%;
+                padding: 20px;
+            }
+
+            .sidebar-menu {
+                flex-direction: row;
+                flex-wrap: wrap;
+            }
+
+            .sidebar-bottom {
+                display: none;
+            }
+
+            .container {
+                padding: 20px;
+            }
+
+            .topbar {
+                padding: 15px 20px;
+            }
+
+        }
+
+        @media (max-width: 480px) {
+
+            .dashboard-card,
+            .auth-card {
+                padding: 22px;
+            }
+
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .sidebar-menu a {
+                padding: 10px 12px;
+                font-size: 13px;
+            }
+
+            .account-area {
+                gap: 10px;
+            }
+
+            h1 {
+                font-size: 23px;
+            }
+
+        }
+
+    </style>
+
+</head>
+
+<body>
+
+    {% if user.is_authenticated and membership %}
+
+    <div class="app-layout">
+
+        <!-- Sidebar -->
+
+        <aside class="sidebar">
+
+            <a href="{% url 'home' %}" class="brand">
+                ChangeDesk <span>AI</span>
+            </a>
+
+            <div>
+
+                <p class="workspace-label">
+                    WORKSPACE
+                </p>
+
+                <nav class="sidebar-menu"
+                     aria-label="Workspace navigation">
+
+                    <a href="{% url 'home' %}"
+                       class="{% if request.resolver_match.url_name == 'home' %}active{% endif %}">
+
+                        Dashboard
+
+                    </a>
+
+                    <a href="{% url 'client_sites' %}"
+                       class="{% if request.resolver_match.url_name == 'client_sites' or request.resolver_match.url_name == 'add_site' or request.resolver_match.url_name == 'edit_site' %}active{% endif %}">
+
+                        Client Websites
+
+                    </a>
+
+                    {% if membership.role == 'admin' %}
+
+                        <a href="{% url 'team_members' %}"
+                           class="{% if request.resolver_match.url_name == 'team_members' %}active{% endif %}">
+
+                            Team Management
+
+                        </a>
+
+                    {% endif %}
+
+                </nav>
+
+            </div>
+
+            <div class="sidebar-bottom">
+
+                <h4>{{ membership.workspace.name }}</h4>
+
+                <p>{{ membership.get_role_display }}</p>
+
+            </div>
+
+        </aside>
+
+        <div class="main-area">
+
+            <!-- Topbar -->
+
+            <header class="topbar">
+
+                <div class="topbar-title">
+                    Agency Workspace
+                </div>
+
+                <div class="account-area">
+
+                    <div class="avatar">
+                        {{ user.username|first|upper }}
+                    </div>
+
+                    <div class="account-details">
+
+                        <strong>{{ user.username }}</strong>
+
+                        <small>
+                            {{ membership.get_role_display }}
+                        </small>
+
+                    </div>
+
+                    <form method="POST"
+                          action="{% url 'logout' %}">
+
+                        {% csrf_token %}
+
+                        <button type="submit"
+                                class="btn logout-btn">
+
+                            Sign Out
+
+                        </button>
+
+                    </form>
+
+                </div>
+
+            </header>
+
+    {% else %}
+
+        <!-- Public navigation -->
+
+        <nav class="public-navbar">
+
+            <a href="{% url 'home' %}" class="brand">
+
+                ChangeDesk <span>AI</span>
+
+            </a>
+
+            <div class="public-links">
+
+                {% if user.is_authenticated %}
+
+                    <form method="POST"
+                          action="{% url 'logout' %}">
+
+                        {% csrf_token %}
+
+                        <button type="submit"
+                                class="btn">
+
+                            Sign Out
+
+                        </button>
+
+                    </form>
+
+                {% else %}
+
+                    <a href="{% url 'login' %}">
+                        Sign In
+                    </a>
+
+                    <a href="{% url 'signup' %}">
+                        Create Agency
+                    </a>
+
+                {% endif %}
+
+            </div>
+
+        </nav>
+
+    {% endif %}
+
+    <!-- Page content -->
+
+    <main class="container">
+
+        {% block content %}
+
+        {% endblock %}
+
+    </main>
+
+    <footer>
+
+        ChangeDesk AI &copy; 2026 |
+        AI-powered website maintenance
+
+    </footer>
+
+    {% if user.is_authenticated and membership %}
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+</body>
+
+</html>

@@ -1,11 +1,36 @@
+# Python generated files
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environments
 venv/
 .venv/
+
+# Environment variables and credentials
 .env
 .env.*
 !.env.example
-__pycache__/
-*.pyc
-db.sqlite3
 credentials.json
 token.json
+
+# Django generated files
+db.sqlite3
+staticfiles/
+media/
+*.log
+
+# Temporary screenshots
 screenshots/
+
+# Testing generated files
+.coverage
+htmlcov/
+.pytest_cache/
+
+# VS Code configuration
+.vscode/
+
+# Operating system files
+.DS_Store
+Thumbs.db

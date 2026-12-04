@@ -1,0 +1,51 @@
+{% extends 'core/base.html' %}
+
+{% block title %}
+Sign In | ChangeDesk AI
+{% endblock %}
+
+{% block content %}
+
+<div class="auth-card">
+
+    <h1>Welcome Back</h1>
+
+    <p class="subtitle">
+
+        Sign in to your agency workspace.
+
+    </p>
+
+    <form method="POST">
+
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <input type="hidden"
+               name="next"
+               value="{{ next }}">
+
+        <button type="submit" class="btn btn-full">
+
+            Sign In
+
+        </button>
+
+    </form>
+
+    <div class="auth-footer">
+
+        Don't have an account?
+
+        <a href="{% url 'signup' %}">
+
+            Create Agency
+
+        </a>
+
+    </div>
+
+</div>
+
+{% endblock %}
