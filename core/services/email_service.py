@@ -2,6 +2,7 @@ import hashlib
 import imaplib
 import re
 import ssl
+import time
 
 from email import policy
 from email.parser import BytesParser
@@ -201,6 +202,7 @@ def lock_mailbox(original_mailbox):
 
         or mailbox.encrypted_app_password
         != original_mailbox.encrypted_app_password
+        or mailbox.connection_status != original_mailbox.connection_status
     ):
 
         raise EmailSyncError(
@@ -214,12 +216,22 @@ def lock_mailbox(original_mailbox):
 # Save email and change request
 # ==========================================
 
+def is_website_change_email(data):
+    text = f"{data['subject']} {data['body'][:16000]}"
+    return bool(
+        re.search(r"\b(?:update|change|replace|remove|add|fix|edit|correct|modify)\b", text, re.I)
+        and re.search(r"\b(?:website|web site|webpage|web page|landing page|homepage)\b|\.html?\b", text, re.I)
+    )
+
+
 @transaction.atomic
 def save_incoming_email(
     original_mailbox,
     uid,
     uid_validity,
-    data
+    data,
+    *,
+    website_only=False,
 ):
 
     mailbox = lock_mailbox(original_mailbox)
@@ -317,6 +329,10 @@ def save_incoming_email(
 
                 result = "reply"
 
+            elif website_only and (
+                parent_ids or not is_website_change_email(data)
+            ):
+                result = "skipped"
             else:
 
                 # Create a new change request
@@ -370,47 +386,48 @@ def save_incoming_email(
 
                 result = "created"
 
-            # Store incoming message
+            if result in {"created", "reply"}:
+                # Store incoming message
 
-            EmailMessage.objects.create(
+                EmailMessage.objects.create(
 
-                workspace=workspace,
+                    workspace=workspace,
 
-                mailbox=mailbox,
+                    mailbox=mailbox,
 
-                thread=thread,
+                    thread=thread,
 
-                direction="incoming",
+                    direction="incoming",
 
-                message_id=data["message_id"],
+                    message_id=data["message_id"],
 
-                in_reply_to=data["in_reply_to"],
+                    in_reply_to=data["in_reply_to"],
 
-                references=data["references"],
+                    references=data["references"],
 
-                sender=data["sender"],
+                    sender=data["sender"],
 
-                recipient=mailbox.email_address,
+                    recipient=mailbox.email_address,
 
-                subject=data["subject"],
+                    subject=data["subject"],
 
-                body=data["body"],
+                    body=data["body"],
 
-                notification_type=notification_type,
+                    notification_type=notification_type,
 
-                delivery_status="received",
+                    delivery_status="received",
 
-                imap_uid=uid,
+                    imap_uid=uid,
 
-            )
+                )
 
-            thread.latest_message_id = (
-                data["message_id"]
-            )
+                thread.latest_message_id = (
+                    data["message_id"]
+                )
 
-            thread.save(
-                update_fields=["latest_message_id"]
-            )
+                thread.save(
+                    update_fields=["latest_message_id"]
+                )
 
     # Advance the cursor only after processing
 
@@ -481,7 +498,10 @@ def search_uids(connection, criteria):
 def sync_mailbox(
     mailbox,
     initialize=False,
-    batch_size=50
+    batch_size=50,
+    *,
+    max_seconds=None,
+    website_only=False,
 ):
 
     password = decrypt_credential(
@@ -500,6 +520,7 @@ def sync_mailbox(
 
     }
 
+    deadline = time.monotonic() + max_seconds if max_seconds else None
     connection = None
 
     try:
@@ -512,7 +533,7 @@ def sync_mailbox(
 
             ssl_context=ssl.create_default_context(),
 
-            timeout=30,
+            timeout=10 if deadline else 30,
 
         )
 
@@ -612,6 +633,9 @@ def sync_mailbox(
 
         for uid in new_uids:
 
+            if deadline and time.monotonic() >= deadline:
+                break
+
             status, items = connection.uid(
 
                 "FETCH",
@@ -658,6 +682,7 @@ def sync_mailbox(
                 uid_validity,
 
                 parsed_email,
+                website_only=website_only,
 
             )
 

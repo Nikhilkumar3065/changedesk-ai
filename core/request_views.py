@@ -1,9 +1,17 @@
 from django.contrib import messages
 from django.shortcuts import render, redirect, get_object_or_404
+from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
-from .models import ChangeRequest, ClientSite,ChangePlan
-from .permissions import permission_required
+from .models import AIRun, ChangeRequest, ClientSite, ChangePlan, Deployment, ToolCallLog
+from .permissions import has_permission, permission_required
+from .services.deployment_service import LIVE_AUDIT, MergeError
+from .services.rollback_service import (
+    ROLLBACK_PREPARED, ROLLBACK_RESERVED, rollback_eligibility, scoped_deployments,
+)
+from .services.review_service import plan_digest, sent_back_source
+from .services.ai_service import AIExecutionError, start_ai_run, validate_retry_source
+from .services.notification_service import live_notification_status, ready_notification_status
 from .request_forms import ChangeRequestForm
 from django.db import transaction
 from django.utils import timezone
@@ -11,6 +19,7 @@ from django.utils import timezone
 from .services.planning_service import (
     generate_change_plan,
     PlanningError,
+    save_plan,
 )
 
 
@@ -160,6 +169,47 @@ def request_list(request):
 # Change Request Details
 # ==========================================
 
+def can_revise_approved_plan(change_request, plan):
+    return (
+        change_request.status == 'approved'
+        and plan is not None
+        and plan.status == 'approved'
+        and plan.approved_by_id is not None
+        and plan.approved_at is not None
+        and change_request.site_id is not None
+        and change_request.site.workspace_id == change_request.workspace_id
+        and change_request.site.is_active
+        and not AIRun.objects.filter(change_request=change_request).exists()
+    )
+
+
+def verified_sent_back_plan(change_request, previous):
+    if not previous or not change_request.site_id:
+        return None
+    review, audit = sent_back_source(change_request, previous)
+    if not review or not audit:
+        return None
+    try:
+        validate_retry_source(previous, audit, change_request.site, review)
+    except AIExecutionError:
+        return None
+    if audit.arguments.get("approved_plan_sha256") != plan_digest(previous.change_plan):
+        return None
+    return previous.change_plan
+
+
+def can_edit_plan_draft(change_request, draft, previous):
+    if change_request.status != "plan_ready" or not draft or draft.status != "draft":
+        return False
+    if not previous:
+        return True
+    original = verified_sent_back_plan(change_request, previous)
+    return bool(
+        original and draft.version_number > original.version_number
+        and draft.target_pages == original.target_pages and draft.target_files == original.target_files
+    )
+
+
 @permission_required('view_requests')
 @require_http_methods(['GET'])
 def request_detail(request, request_id):
@@ -191,6 +241,81 @@ def request_detail(request, request_id):
         '-version_number'
 
     ).first()
+    latest_run = change_request.ai_runs.filter(workspace=request.workspace).order_by("-attempt_number", "-pk").first()
+    can_run_ai = (
+        has_permission(request.membership, "run_ai") and change_request.site
+        and change_request.site.is_active and change_request.site.workspace_id == request.workspace.pk
+        and change_request.status in {"approved", "sent_back"}
+        and latest_plan and latest_plan.status == "approved" and latest_plan.approved_at and latest_plan.approved_by_id
+    )
+    if can_run_ai and latest_run:
+        if latest_run.status in {"pending", "running", "checking"} or latest_run.termination_reason == "security_violation":
+            can_run_ai = False
+        elif change_request.status == "sent_back" or latest_run.branch_name:
+            review, audit = sent_back_source(change_request, latest_run)
+            try:
+                if not review:
+                    raise AIExecutionError("invalid_retry", "No verified Send Back.")
+                validate_retry_source(latest_run, audit, change_request.site, review)
+                can_run_ai = (
+                    latest_plan.pk == latest_run.change_plan_id
+                    and audit.arguments.get("requires_plan_revision") is False
+                    and audit.arguments.get("approved_plan_sha256") == plan_digest(latest_plan)
+                    if change_request.status == "sent_back"
+                    else latest_plan.version_number > latest_run.change_plan.version_number
+                    and latest_plan.approved_at > review.reviewed_at
+                )
+            except AIExecutionError:
+                can_run_ai = False
+
+    deployment = None
+    verified_live = False
+    rollback_history = []
+    can_rollback = False
+    rollback_ineligible = ""
+    rollback_preflight = None
+    if change_request.status in {"deploying", "live", "failed", "rolled_back"}:
+        deployments = scoped_deployments(request.workspace).filter(change_request=change_request)
+        deployment = deployments.filter(
+            deployment_type="deployment",
+        ).first()
+        if deployment and change_request.status == deployment.status == "live" and deployment.deployed_at:
+            verified_live = ToolCallLog.objects.filter(
+                workspace=request.workspace, ai_run_id=deployment.ai_run_id, tool_name=LIVE_AUDIT,
+                status="success", arguments__deployment_id=deployment.pk,
+                arguments__expected_merged_sha=deployment.deployed_commit_sha,
+            ).exists()
+        if deployment and deployment.status == "live":
+            reviewer = has_permission(request.membership, "rollback_changes")
+            if reviewer:
+                try:
+                    rollback_eligibility(deployment, request.user)
+                except MergeError as exc:
+                    rollback_ineligible = str(exc)
+                else:
+                    can_rollback = True
+            rollbacks = list(deployments.filter(
+                deployment_type="rollback", rollback_of=deployment, ai_run_id=deployment.ai_run_id,
+            ))
+            logs = ToolCallLog.objects.filter(
+                workspace=request.workspace, ai_run_id=deployment.ai_run_id,
+                tool_name__in=(ROLLBACK_PREPARED, ROLLBACK_RESERVED), status="success",
+                arguments__deployment_id__in=[row.pk for row in rollbacks],
+            ).order_by("id")
+            evidence = {(log.arguments["deployment_id"], log.tool_name): log.arguments for log in logs}
+            rollback_history = [
+                {
+                    "operation": row,
+                    "reason": evidence.get((row.pk, ROLLBACK_RESERVED), {}).get("reason"),
+                    "findings": evidence.get((row.pk, ROLLBACK_PREPARED), {}).get("findings"),
+                    "can_verify": reviewer and row.status == "deploying" and row.approved_by_id == request.user.pk,
+                }
+                for row in rollbacks
+            ]
+            rollback_preflight = ToolCallLog.objects.filter(
+                workspace=request.workspace, ai_run_id=deployment.ai_run_id, tool_name="rollback_preflight",
+                arguments__original_deployment_id=deployment.pk,
+            ).order_by("-id").first()
 
     return render(
 
@@ -203,6 +328,35 @@ def request_detail(request, request_id):
             'change_request': change_request,
 
             'latest_plan': latest_plan,
+            'latest_run': latest_run,
+            'can_run_ai': can_run_ai,
+            'ready_notification': ready_notification_status(change_request),
+            'live_notification': live_notification_status(change_request),
+            'deployment': deployment,
+            'verified_live': verified_live,
+            'can_rollback': can_rollback,
+            'rollback_ineligible': rollback_ineligible,
+            'rollback_history': rollback_history,
+            'rollback_preflight': rollback_preflight,
+            'can_revise_approved_plan': (
+                has_permission(request.membership, 'approve_plan')
+                and can_revise_approved_plan(change_request, latest_plan)
+            ),
+            'can_edit_draft': (
+                has_permission(request.membership, 'approve_plan')
+                and can_edit_plan_draft(change_request, latest_plan, latest_run)
+            ),
+            'draft_planned_changes': (
+                '\n'.join(latest_plan.planned_changes)
+                if latest_plan and latest_plan.status == 'draft' else ''
+            ),
+            'can_revise_sent_back_plan': (
+                change_request.status == 'sent_back'
+                and latest_plan is not None
+                and latest_plan.status == 'approved'
+                and has_permission(request.membership, 'approve_plan')
+                and latest_plan == verified_sent_back_plan(change_request, latest_run)
+            ),
 
             'workspace': request.workspace,
 
@@ -211,12 +365,27 @@ def request_detail(request, request_id):
         }
 
     )
+
+
+@permission_required("run_ai")
+@require_http_methods(["POST"])
+@csrf_protect
+def queue_ai(request, request_id):
+    change = get_object_or_404(ChangeRequest, pk=request_id, workspace=request.workspace)
+    try:
+        start_ai_run(request.workspace.pk, change.pk, request.user.pk, publish=True, queued=True)
+    except AIExecutionError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, "AI execution queued.")
+    return redirect("request_detail", request_id=change.pk)
 # ==========================================
 # Editor Plan Approval Actions
 # ==========================================
 
 @permission_required('approve_plan')
 @require_http_methods(['POST'])
+@csrf_protect
 def plan_action(request, request_id):
 
     action = request.POST.get('action', '')
@@ -228,6 +397,8 @@ def plan_action(request, request_id):
         'reject',
         'regenerate',
         'generate',
+        'revise',
+        'save_changes',
     ):
 
         messages.error(
@@ -252,7 +423,7 @@ def plan_action(request, request_id):
 
         )
 
-        latest_plan = ChangePlan.objects.filter(
+        latest_plan = ChangePlan.objects.select_for_update().filter(
 
             workspace=request.workspace,
 
@@ -262,9 +433,56 @@ def plan_action(request, request_id):
             '-version_number'
         ).first()
 
+        if action == 'revise':
+            previous = AIRun.objects.filter(
+                workspace=request.workspace, change_request=change_request,
+            ).order_by("-attempt_number", "-id").first()
+            sent_back_revision = (
+                change_request.status == "sent_back" and latest_plan and latest_plan.status == "approved"
+                and latest_plan == verified_sent_back_plan(change_request, previous)
+            )
+            if (
+                not (can_revise_approved_plan(change_request, latest_plan) or sent_back_revision)
+                or str(latest_plan.pk) != submitted_plan_id
+            ):
+                messages.error(request, 'This approved plan is no longer eligible for manual revision.')
+                return redirect('request_detail', request_id=request_id)
+
+            try:
+                with transaction.atomic():
+                    latest_plan.status = 'superseded'
+                    latest_plan.save(update_fields=['status'])
+                    change_request.status = 'plan_pending'
+                    change_request.save(update_fields=['status', 'updated_at'])
+                    draft = save_plan(change_request, change_request.site, {
+                        'summary': latest_plan.summary,
+                        'target_pages': latest_plan.target_pages,
+                        'target_files': latest_plan.target_files,
+                        'planned_changes': latest_plan.planned_changes,
+                    })
+            except PlanningError as error:
+                messages.error(request, str(error))
+            else:
+                messages.success(request, f'Plan version {draft.version_number} is ready for editing and fresh approval.')
+            return redirect('request_detail', request_id=request_id)
+
+        # A recorded Send Back can reopen planning through the existing
+        # Editor regeneration action. Keep the historical approved version.
+        revising_sent_back = False
+        if action == 'regenerate' and change_request.status == 'sent_back' and latest_plan:
+            previous = AIRun.objects.filter(
+                workspace=request.workspace, change_request=change_request,
+            ).order_by('-attempt_number', '-id').first()
+            if previous:
+                review, audit = sent_back_source(change_request, previous)
+                revising_sent_back = bool(
+                    review and audit and previous.change_plan_id == latest_plan.pk
+                    and latest_plan.status == 'approved' and str(latest_plan.pk) == submitted_plan_id
+                )
+
         # Prevent modification of approved plans
 
-        if ChangePlan.objects.filter(
+        if not revising_sent_back and ChangePlan.objects.filter(
 
             workspace=request.workspace,
 
@@ -286,10 +504,11 @@ def plan_action(request, request_id):
 
         # Validate actions on existing draft plans
 
-        if action in (
+        if not revising_sent_back and action in (
             'approve',
             'reject',
             'regenerate',
+            'save_changes',
         ):
 
             if (
@@ -313,6 +532,25 @@ def plan_action(request, request_id):
                     'request_detail',
                     request_id=request_id
                 )
+
+        if action == 'save_changes':
+            previous = AIRun.objects.filter(
+                workspace=request.workspace, change_request=change_request,
+            ).order_by("-attempt_number", "-id").first()
+            if not can_edit_plan_draft(change_request, latest_plan, previous):
+                messages.error(request, 'This draft is no longer eligible for manual editing.')
+                return redirect('request_detail', request_id=request_id)
+            changes = [
+                line.strip() for line in request.POST.get('planned_changes', '').splitlines()
+                if line.strip()
+            ]
+            if not 1 <= len(changes) <= 20 or any(len(line) > 2000 or '\x00' in line for line in changes):
+                messages.error(request, 'Enter 1 to 20 planned changes, one per line, with up to 2,000 characters each.')
+                return redirect('request_detail', request_id=request_id)
+            latest_plan.planned_changes = changes
+            latest_plan.save(update_fields=['planned_changes'])
+            messages.success(request, 'Draft changes saved. Review the plan before approving it.')
+            return redirect('request_detail', request_id=request_id)
 
         # ==========================================
         # Approve Plan

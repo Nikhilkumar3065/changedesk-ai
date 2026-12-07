@@ -7,9 +7,11 @@ from . import site_views
 from . import settings_views
 from . import request_views
 from . import run_log_views
-
+from . import preview_views
+from . import validation_views
 
 urlpatterns = [
+    path("requests/<int:request_id>/run-ai/", request_views.queue_ai, name="queue_ai"),
 
     path(
         '',
@@ -104,6 +106,53 @@ urlpatterns = [
     'requests/<int:request_id>/run-log/',
     run_log_views.run_log,
     name='run_log'
+    ),
+    path(
+    "runs/<int:run_id>/preview/",
+    preview_views.generate_preview,
+    name="generate_preview",
+    ),
+    path(
+    "runs/<int:run_id>/validation/",
+    validation_views.validation_detail,
+    name="validation_detail",
+    ),
+
+    path(
+        "screenshots/<int:screenshot_id>/",
+        validation_views.serve_screenshot,
+        name="serve_screenshot",
+    ),
+    path(
+    "runs/<int:run_id>/review/",
+    validation_views.validation_detail,
+    {"review_mode": True},
+    name="review_detail",
+    ),
+    path(
+        "runs/<int:run_id>/approve/",
+        validation_views.approve_review,
+        name="approve_review",
+    ),
+    path(
+        "runs/<int:run_id>/send-back/",
+        validation_views.send_back_review,
+        name="send_back_review",
+    ),
+    path(
+        "runs/<int:run_id>/merge/",
+        validation_views.merge_approved_review,
+        name="merge_approved_review",
+    ),
+    path(
+        "deployments/<int:deployment_id>/verify/",
+        validation_views.verify_deployment,
+        name="verify_deployment",
+    ),
+    path(
+        "deployments/<int:deployment_id>/rollback/",
+        validation_views.rollback_deployment,
+        name="rollback_deployment",
     ),
 
 ]

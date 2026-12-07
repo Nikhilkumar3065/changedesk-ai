@@ -18,6 +18,12 @@ class Command(BaseCommand):
 
     help = "Execute approved website changes using Gemini."
 
+    def write_output(self, message):
+        encoding = getattr(self.stdout, "encoding", None)
+        if encoding:
+            message = message.encode(encoding, errors="backslashreplace").decode(encoding)
+        self.stdout.write(message)
+
     def add_arguments(self, parser):
 
         parser.add_argument(
@@ -101,7 +107,7 @@ class Command(BaseCommand):
             f"Request ID: {options['request_id']}"
         )
 
-        self.stdout.write(
+        self.write_output(
             f"Editor: {editor.username}"
         )
 
@@ -185,7 +191,7 @@ class Command(BaseCommand):
 
         for log in run.tool_calls.all():
 
-            self.stdout.write(
+            self.write_output(
 
                 f"{log.tool_name} | "
 
@@ -243,7 +249,7 @@ class Command(BaseCommand):
 
             for change in run.file_changes.all():
 
-                self.stdout.write(
+                self.write_output(
                     f"\nFile: {change.file_path}"
                 )
 
@@ -255,7 +261,7 @@ class Command(BaseCommand):
                     f"Deletions: {change.deletions}"
                 )
 
-                self.stdout.write(
+                self.write_output(
                     change.diff_content
                 )
 
@@ -289,17 +295,25 @@ class Command(BaseCommand):
                 "Next status: Checking"
             )
 
+            if run.tool_calls.filter(
+                workspace_id=run.workspace_id, tool_name="reviewer_retry_started",
+            ).exists():
+                self.stdout.write(
+                    f"Validate this retry with manage.py validate_changes "
+                    f"--workspace-id {run.workspace_id} --run-id {run.pk}"
+                )
+
         else:
 
             self.stdout.write("\nStaged file changes:")
 
             for preview in previews:
 
-                self.stdout.write(
+                self.write_output(
                     f"\nFile: {preview['file']}"
                 )
 
-                self.stdout.write(
+                self.write_output(
                     preview["diff"]
                 )
 

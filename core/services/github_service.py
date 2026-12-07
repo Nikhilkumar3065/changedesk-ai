@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import requests
 
 from urllib.parse import quote
@@ -11,6 +12,7 @@ from core.models import (
 )
 
 from core.encryption import decrypt_credential
+from core.services.image_assets import binary_diff, image_format, image_replacements, inspect_image
 
 from core.services.planning_service import (
     is_allowed_path,
@@ -202,6 +204,12 @@ class GitHubService:
         self.allowed_write_files = set(
             self.plan.target_files
         )
+        try:
+            self.image_replacements = image_replacements(
+                self.plan.planned_changes, self.allowed_write_files, self.validate_path,
+            )
+        except ValueError as error:
+            raise GitHubSecurityError(str(error)) from None
 
         if not self.allowed_write_files:
 
@@ -640,6 +648,8 @@ class GitHubService:
                 continue
 
             path = item.get("path", "")
+            if image_format(path) and item.get("mode") != "100644":
+                continue
 
             try:
 
@@ -655,7 +665,7 @@ class GitHubService:
 
             files[path] = item
 
-        if not self.allowed_write_files.issubset(
+        if not (self.allowed_write_files | set(self.image_replacements.values())).issubset(
             files.keys()
         ):
 
@@ -680,9 +690,8 @@ class GitHubService:
 
         self.prepare()
 
-        return sorted(
-            self._files.keys()
-        )
+        images = set(self.image_replacements) | set(self.image_replacements.values())
+        return sorted(path for path in self._files if not image_format(path) or path in images)
 
 
     # ==========================================
@@ -731,6 +740,14 @@ class GitHubService:
                 "File exceeds permitted size."
             )
 
+        if image_format(path):
+            try:
+                inspect_image(path, content)
+            except ValueError as error:
+                raise GitHubSecurityError(str(error)) from None
+            self._file_cache[path] = content
+            return content
+
         try:
 
             text = content.decode("utf-8")
@@ -755,6 +772,11 @@ class GitHubService:
         self._check_authorization()
 
         self.validate_path(path)
+        if image_format(path):
+            if path not in self.image_replacements and path not in self.image_replacements.values():
+                raise GitHubSecurityError("Image inspection is outside the approved plan.")
+            content = self._staged_files.get(path)
+            return inspect_image(path, self._read_original(path) if content is None else content)
 
         if path in self._staged_files:
 
@@ -787,7 +809,7 @@ class GitHubService:
 
         query = query.strip().lower()
 
-        paths = self.list_files()
+        paths = [path for path in self.list_files() if not image_format(path)]
 
         if len(paths) > MAX_SEARCH_FILES:
 
@@ -839,6 +861,8 @@ class GitHubService:
         self.prepare()
 
         self.validate_path(path)
+        if image_format(path):
+            raise GitHubSecurityError("Use the approved image replacement tool for raster assets.")
 
         if self._committed_files:
 
@@ -909,6 +933,19 @@ class GitHubService:
     # ==========================================
     # Create isolated AI branch
     # ==========================================
+
+    def replace_image(self, path, source):
+        self._check_authorization()
+        self.prepare()
+        if self._committed_files or self.image_replacements.get(path) != source:
+            raise GitHubSecurityError("Image replacement is outside the approved plan.")
+        original = self._read_original(path)
+        content = self._read_original(source)
+        if content == original:
+            self._staged_files.pop(path, None)
+            return {"file": path, "status": "unchanged"}
+        self._staged_files[path] = content
+        return {"file": path, "status": "staged"}
 
     def create_ai_branch(self):
 
@@ -1003,7 +1040,7 @@ class GitHubService:
                     "Unauthorized staged file blocked."
                 )
 
-            tree_entries.append({
+            entry = {
 
                 "path": path,
 
@@ -1011,9 +1048,21 @@ class GitHubService:
 
                 "type": "blob",
 
-                "content": content,
-
-            })
+            }
+            if isinstance(content, bytes):
+                blob = self._api(
+                    "POST", "/git/blobs", data={"content": base64.b64encode(content).decode(), "encoding": "base64"},
+                    expected=(201,),
+                )
+                expected_sha = hashlib.sha1(
+                    f"blob {len(content)}\0".encode() + content, usedforsecurity=False,
+                ).hexdigest()
+                if blob.get("sha") != expected_sha:
+                    raise GitHubSecurityError("GitHub image blob did not match the staged binary.")
+                entry["sha"] = blob["sha"]
+            else:
+                entry["content"] = content
+            tree_entries.append(entry)
 
         new_tree = self._api(
 
@@ -1160,6 +1209,17 @@ class GitHubService:
                     "Unexpected repository change detected."
                 )
 
+            diff = item.get("patch", "")
+            if image_format(path):
+                file_data = self._api(
+                    "GET", f"/contents/{quote(path, safe='/')}", params={"ref": self.head_commit_sha},
+                )
+                if (
+                    file_data.get("type") != "file" or file_data.get("encoding") != "base64"
+                    or base64.b64decode(file_data["content"]) != self._staged_files.get(path)
+                ):
+                    raise GitHubSecurityError("Committed image differs from the authorized binary content.")
+                diff = binary_diff(self._read_original(path), self._staged_files[path])
             changes.append({
 
                 "file_path": path,
@@ -1170,7 +1230,7 @@ class GitHubService:
 
                 "deletions": item.get("deletions", 0),
 
-                "diff": item.get("patch", ""),
+                "diff": diff,
 
             })
 

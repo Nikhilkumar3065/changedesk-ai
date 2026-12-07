@@ -418,13 +418,10 @@ Analyze the following request data:
         ensure_ascii=False
     )
 
-    interaction = client.interactions.create(
-
-        model=MODEL_NAME,
-
-        input=prompt,
-
-    )
+    try:
+        interaction = client.interactions.create(model=MODEL_NAME, input=prompt, timeout=30)
+    finally:
+        client.close()
 
     output = (
         interaction.output_text or ""

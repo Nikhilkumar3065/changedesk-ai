@@ -420,6 +420,11 @@
         </div>
 
         <div class="log-item">
+            <span>Request Retry Count</span>
+            <strong>{{ change_request.retry_count }}</strong>
+        </div>
+
+        <div class="log-item">
 
             <span>Run Status</span>
 
@@ -794,6 +799,14 @@
 
 <div class="dashboard-card">
 
+    {% if live_notification %}
+        <p><strong>Approved and live email</strong> {{ live_notification.label }}
+            {% if live_notification.sent_at %} · {{ live_notification.sent_at|date:"d M Y, H:i T" }}{% endif %}
+        </p>
+        {% if live_notification.reason %}<p>{{ live_notification.reason }}</p>{% endif %}
+        {% if live_notification.url %}<p><a href="{{ live_notification.url }}">Open verified live website</a></p>{% endif %}
+    {% endif %}
+
     <h2>Native Tool Call History</h2>
 
     <p class="subtitle">
@@ -860,7 +873,28 @@
 
                             </td>
 
-                            <td>{{ log.result_summary }}</td>
+                            <td>
+                                {{ log.result_summary }}
+                                {% if log.tool_name == "automatic_repair" and log.arguments.stage %}
+                                    <div>Stage {{ log.arguments.stage }}</div>
+                                    <div>Reason {{ log.arguments.reason_code }}</div>
+                                    {% if log.arguments.path %}
+                                        <div>File <code>{{ log.arguments.path }}</code></div>
+                                    {% endif %}
+                                {% elif log.tool_name == "reviewer_approval" %}
+                                    <div>Reviewer {{ log.arguments.reviewer }}</div>
+                                    <div>Approved commit <code>{{ log.arguments.head_commit_sha }}</code></div>
+                                    {% if log.arguments.failed_check_override %}
+                                        <div>Override reason</div>
+                                        <div>{{ log.arguments.override_reason|linebreaksbr }}</div>
+                                    {% endif %}
+                                {% elif log.tool_name == "reviewer_sent_back" %}
+                                    <div>Reviewer {{ log.arguments.reviewer }}</div>
+                                    <div>{{ log.arguments.feedback|linebreaksbr }}</div>
+                                {% elif log.tool_name == "reviewer_retry_started" %}
+                                    <a href="{% url 'run_log' change_request.pk %}?run={{ log.arguments.previous_run_id }}">Previous attempt</a>
+                                {% endif %}
+                            </td>
 
                             <td>
 
@@ -910,6 +944,20 @@
 <div class="dashboard-card">
 
     <h2>GitHub Execution Details</h2>
+    {% if run.pull_request_number %}
+
+    <div style="margin: 20px 0;">
+
+        <a
+            href="{% url 'validation_detail' run.id %}"
+            class="btn"
+        >
+            View Validation Results
+        </a>
+
+    </div>
+
+{% endif %}
 
     <div class="log-grid">
 

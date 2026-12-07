@@ -1,0 +1,1305 @@
+{% extends 'core/base.html' %}
+
+{% block title %}
+
+    {% if review_mode %}
+        Human Review | ChangeDesk AI
+    {% else %}
+        Validation Results | ChangeDesk AI
+    {% endif %}
+
+{% endblock %}
+
+{% block content %}
+
+<style>
+
+    .validation-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 18px;
+        flex-wrap: wrap;
+        margin-bottom: 25px;
+    }
+
+    .validation-panel {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 25px;
+        margin-bottom: 24px;
+    }
+
+    .validation-panel h2 {
+        margin-bottom: 18px;
+        color: #172554;
+    }
+
+    .validation-panel p {
+        line-height: 1.8;
+        overflow-wrap: anywhere;
+    }
+
+    .validation-panel ul {
+        padding-left: 22px;
+        line-height: 1.8;
+    }
+
+    .validation-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .validation-button {
+        display: inline-block;
+        padding: 11px 18px;
+        border-radius: 8px;
+        background: #2563eb;
+        color: white;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    .validation-secondary {
+        background: #475569;
+    }
+
+    .validation-github {
+        background: #24292f;
+    }
+
+    .validation-metrics {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 15px;
+        margin-bottom: 24px;
+    }
+
+    .validation-metric {
+        background: white;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 20px;
+    }
+
+    .validation-metric span {
+        display: block;
+        color: #64748b;
+        font-size: 13px;
+        margin-bottom: 10px;
+    }
+
+    .validation-metric strong {
+        font-size: 28px;
+    }
+
+    .validation-green {
+        color: #15803d;
+    }
+
+    .validation-red {
+        color: #dc2626;
+    }
+
+    .validation-orange {
+        color: #d97706;
+    }
+
+    .validation-notice {
+        padding: 17px;
+        background: #eff6ff;
+        color: #1e40af;
+        border-radius: 9px;
+        margin-bottom: 20px;
+        line-height: 1.7;
+    }
+
+    .validation-success {
+        background: #dcfce7;
+        color: #166534;
+    }
+
+    .validation-warning {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .validation-info-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 15px;
+    }
+
+    .validation-info {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        padding: 17px;
+        border-radius: 9px;
+        overflow-wrap: anywhere;
+        line-height: 1.8;
+    }
+
+    .validation-info span {
+        display: block;
+        color: #64748b;
+        font-size: 13px;
+        margin-bottom: 7px;
+    }
+
+    .validation-table-wrapper {
+        overflow-x: auto;
+    }
+
+    .validation-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+    }
+
+    .validation-table th {
+        background: #f1f5f9;
+        color: #475569;
+        padding: 14px;
+        text-align: left;
+    }
+
+    .validation-table td {
+        padding: 15px;
+        border-bottom: 1px solid #e2e8f0;
+        vertical-align: top;
+    }
+
+    .validation-status {
+        display: inline-block;
+        padding: 6px 12px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: bold;
+    }
+
+    .validation-status-passed {
+        background: #dcfce7;
+        color: #166534;
+    }
+
+    .validation-status-failed,
+    .validation-status-error {
+        background: #fee2e2;
+        color: #991b1b;
+    }
+
+    .validation-status-warning {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .validation-code {
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 18px;
+        border-radius: 8px;
+        font-size: 13px;
+        line-height: 1.8;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        overflow-x: auto;
+        margin-top: 15px;
+    }
+
+    .validation-diff {
+        border: 1px solid #e2e8f0;
+        border-radius: 9px;
+        padding: 20px;
+        margin-top: 15px;
+    }
+
+    .validation-screenshot-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px;
+        margin: 20px 0;
+    }
+
+    .validation-screenshot-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 15px;
+        min-width: 0;
+    }
+
+    .validation-screenshot-card h3 {
+        margin-bottom: 15px;
+    }
+
+    .validation-image-container {
+        height: 550px;
+        overflow: auto;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        border-radius: 7px;
+    }
+
+    .validation-image-container img {
+        display: block;
+        width: 100%;
+        height: auto;
+    }
+
+    .validation-caption {
+        font-size: 12px;
+        color: #64748b;
+        line-height: 1.8;
+        overflow-wrap: anywhere;
+        margin-top: 12px;
+    }
+
+    .validation-panel details summary {
+        cursor: pointer;
+        color: #2563eb;
+        margin-top: 10px;
+    }
+
+    @media (max-width: 950px) {
+
+        .validation-metrics {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+    }
+
+    @media (max-width: 650px) {
+
+        .validation-info-grid,
+        .validation-screenshot-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .validation-panel {
+            padding: 16px;
+        }
+
+    }
+
+</style>
+
+<!-- Page heading -->
+
+<div class="validation-header">
+
+    <div>
+
+        <h1>
+            {% if review_mode %}
+                Human Review
+            {% else %}
+                Validation Results
+            {% endif %}
+        </h1>
+
+        <p class="subtitle">
+
+            Request #{{ change_request.id }}
+            &middot;
+            AI Run #{{ run.id }}
+
+        </p>
+
+    </div>
+
+    <div class="validation-actions">
+
+        <a
+            href="{% url 'request_detail' change_request.id %}"
+            class="validation-button validation-secondary"
+        >
+            Back to Request
+        </a>
+
+        <a
+            href="{% url 'run_log' change_request.id %}?run={{ run.id }}"
+            class="validation-button validation-secondary"
+        >
+            AI Run Log
+        </a>
+        {% if can_open_review and not review_mode %}
+
+    <a
+        href="{% url 'review_detail' run.id %}"
+        class="validation-button"
+    >
+        Open Human Review
+    </a>
+
+{% endif %}
+
+    </div>
+
+</div>
+
+
+<!-- Validation summary -->
+
+<div class="validation-metrics">
+
+    <div class="validation-metric">
+        <span>Total Checks</span>
+        <strong>{{ total_checks }}</strong>
+    </div>
+
+    <div class="validation-metric">
+        <span>Passed</span>
+        <strong class="validation-green">
+            {{ passed_count }}
+        </strong>
+    </div>
+
+    <div class="validation-metric">
+        <span>Failed</span>
+        <strong class="validation-red">
+            {{ failed_count }}
+        </strong>
+    </div>
+
+    <div class="validation-metric">
+        <span>Warnings</span>
+        <strong class="validation-orange">
+            {{ warning_count }}
+        </strong>
+    </div>
+
+    <div class="validation-metric">
+        <span>Errors</span>
+        <strong class="validation-red">
+            {{ error_count }}
+        </strong>
+    </div>
+
+</div>
+
+
+{% if evidence_complete and all_checks_passed %}
+
+    <div class="validation-notice validation-success">
+
+        All required HTML checks passed.
+        Before-and-after screenshot evidence is available.
+
+    </div>
+
+{% elif not evidence_complete %}
+
+    <div class="validation-notice validation-warning">
+
+        Validation evidence is incomplete.
+        Additional checks or screenshots are required.
+
+    </div>
+
+{% else %}
+
+    <div class="validation-notice validation-warning">
+
+        Validation issues were detected.
+        Inspect the results below.
+
+    </div>
+
+{% endif %}
+
+<div class="validation-notice">
+
+    Automated validation does not guarantee that every
+    modification matches the approved change plan.
+    Inspect the actual code differences before approval.
+
+    This page displays stored validation evidence.
+    It does not authorize deployment.
+
+</div>
+{% if live_notification %}
+    <div class="validation-notice">
+        <p><strong>Approved and live email</strong> {{ live_notification.label }}
+            {% if live_notification.sent_at %} · {{ live_notification.sent_at|date:"d M Y, H:i T" }}{% endif %}
+        </p>
+        {% if live_notification.reason %}<p>{{ live_notification.reason }}</p>{% endif %}
+        {% if live_notification.url %}<p><a href="{{ live_notification.url }}">Open verified live website</a></p>{% endif %}
+    </div>
+{% endif %}
+
+{% if ready_notification %}
+    <div class="validation-notice">
+        <strong>Ready-for-review email</strong>
+        <p>{{ ready_notification.label }}
+            {% if ready_notification.sent_at %} · {{ ready_notification.sent_at|date:"d M Y, H:i T" }}{% endif %}
+        </p>
+        {% if ready_notification.reason %}<p>{{ ready_notification.reason }}</p>{% endif %}
+        <p>Client preview · {{ ready_notification.preview }}
+            {% if ready_notification.expires_at %} · {{ ready_notification.expires_at|date:"d M Y, H:i T" }}{% endif %}
+        </p>
+    </div>
+{% endif %}
+{% if review_mode %}
+
+    <div class="validation-notice">
+
+        <strong>Human Review Required</strong>
+
+        <p>
+
+            Inspect the original client request,
+            approved change plan, automated checks,
+            screenshots and actual code differences
+            before making a decision.
+
+        </p>
+
+        <p>
+
+            Successful automated checks do not
+            guarantee that every modification is
+            within the approved change scope.
+
+        </p>
+
+    </div>
+
+    {% if security_blocked %}
+
+        <div class="validation-notice validation-warning">
+
+            <strong>Security Block</strong>
+
+            <p>
+
+                A security violation was recorded.
+                Approval and deployment must not
+                be permitted.
+
+            </p>
+
+        </div>
+
+    {% elif unverified_outcome %}
+
+        <div class="validation-notice validation-warning">
+
+            <strong>Unverified Execution Outcome</strong>
+
+            <p>
+
+                The execution outcome requires
+                investigation before approval.
+
+            </p>
+
+        </div>
+
+    {% endif %}
+
+{% endif %}
+
+
+<!-- Request information -->
+
+<section class="validation-panel">
+
+    <h2>Change Request</h2>
+
+    <h3>{{ change_request.title }}</h3>
+
+    <p>{{ change_request.description|linebreaksbr }}</p>
+
+    <div class="validation-info-grid">
+
+        <div class="validation-info">
+            <span>Website</span>
+            <strong>
+                {{ change_request.site.site_name }}
+            </strong>
+        </div>
+
+        <div class="validation-info">
+            <span>Request Status</span>
+            <strong>
+                {{ change_request.get_status_display }}
+            </strong>
+        </div>
+
+        <div class="validation-info">
+            <span>AI Execution Attempt</span>
+            <strong>{{ run.attempt_number }}</strong>
+        </div>
+
+        <div class="validation-info">
+            <span>Validation Attempt</span>
+            <strong>
+                {{ validation_attempt|default:"Not run" }}
+            </strong>
+        </div>
+
+        <div class="validation-info">
+            <span>Base Commit</span>
+            {{ run.base_commit_sha }}
+        </div>
+
+        <div class="validation-info">
+            <span>AI Head Commit</span>
+            {{ run.head_commit_sha }}
+        </div>
+
+        <div class="validation-info">
+            <span>AI Branch</span>
+            {{ run.branch_name }}
+        </div>
+
+        <div class="validation-info">
+            <span>AI Model</span>
+            {{ run.model_name }}
+        </div>
+
+    </div>
+
+    <div
+        class="validation-actions"
+        style="margin-top: 20px;"
+    >
+
+        {% if can_generate_preview %}
+
+            <a
+                href="{% url 'generate_preview' run.id %}"
+                class="validation-button"
+            >
+                Open Website Preview
+            </a>
+
+        {% endif %}
+
+        {% if pr_url %}
+
+            <a
+                href="{{ pr_url }}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="validation-button validation-github"
+            >
+                GitHub Pull Request #{{ run.pull_request_number }}
+            </a>
+
+        {% endif %}
+
+    </div>
+
+</section>
+
+
+{% if review_mode %}
+    <section class="validation-panel">
+        <h2>Client Email and Clarification</h2>
+
+        {% for message in client_messages %}
+            <details>
+                <summary>{{ message.get_direction_display }} · {{ message.subject }}</summary>
+                <p><strong>Sender</strong> {{ message.sender }}</p>
+                {% if message.notification_type %}
+                    <p><strong>Message type</strong> {{ message.get_notification_type_display }}</p>
+                {% endif %}
+                <p><strong>Sent or received</strong> {{ message.created_at|date:"M j, Y, H:i T" }}</p>
+                <p>{{ message.body|linebreaksbr }}</p>
+            </details>
+        {% empty %}
+            <p>No email or clarification conversation is associated with this request. Refer to the original request description above.</p>
+        {% endfor %}
+    </section>
+{% endif %}
+
+
+<!-- Approved plan -->
+
+<section class="validation-panel">
+
+    <h2>Change Plan</h2>
+
+    <p>
+        <strong>Version:</strong>
+        {{ plan.version_number }}
+    </p>
+
+    <p>
+        <strong>Status:</strong>
+        {{ plan.get_status_display }}
+    </p>
+
+    <p>
+        <strong>Approved by:</strong>
+        {{ plan.approved_by.username|default:"Not approved" }}
+    </p>
+
+    <p>{{ plan.summary|linebreaksbr }}</p>
+
+    <div class="validation-info-grid">
+
+        <div class="validation-info">
+
+            <strong>Target Pages</strong>
+
+            <ul>
+
+                {% for page in plan.target_pages %}
+
+                    <li>{{ page }}</li>
+
+                {% empty %}
+
+                    <li>No target pages recorded.</li>
+
+                {% endfor %}
+
+            </ul>
+
+        </div>
+
+        <div class="validation-info">
+
+            <strong>Authorized Files</strong>
+
+            <ul>
+
+                {% for file in plan.target_files %}
+
+                    <li>{{ file }}</li>
+
+                {% empty %}
+
+                    <li>No target files recorded.</li>
+
+                {% endfor %}
+
+            </ul>
+
+        </div>
+
+    </div>
+
+    <h3 style="margin-top: 20px;">
+        Planned Modifications
+    </h3>
+
+    <pre class="validation-code">{{ planned_changes }}</pre>
+
+</section>
+
+
+<!-- Automated checks -->
+
+<section class="validation-panel">
+
+    <h2>Automated Check Results</h2>
+
+    <div class="validation-table-wrapper">
+
+        <table class="validation-table">
+
+            <thead>
+
+                <tr>
+                    <th>Page</th>
+                    <th>Check</th>
+                    <th>Status</th>
+                    <th>Attempt</th>
+                    <th>Details</th>
+                </tr>
+
+            </thead>
+
+            <tbody>
+
+                {% for check in checks %}
+
+                    <tr>
+
+                        <td>{{ check.page_path }}</td>
+
+                        <td>{{ check.get_check_type_display }}</td>
+
+                        <td>
+
+                            <span class="validation-status validation-status-{{ check.status }}">
+
+                                {{ check.get_status_display }}
+
+                            </span>
+
+                        </td>
+
+                        <td>{{ check.attempt_number }}</td>
+
+                        <td>
+
+                            {{ check.details.message }}
+
+                            <details>
+
+                                <summary>View Details</summary>
+
+                                <pre class="validation-code">{{ check.formatted_details }}</pre>
+
+                            </details>
+
+                        </td>
+
+                    </tr>
+
+                {% empty %}
+
+                    <tr>
+                        <td colspan="5">
+                            No validation results available.
+                        </td>
+                    </tr>
+
+                {% endfor %}
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+</section>
+
+
+<!-- Screenshot comparison -->
+
+<section class="validation-panel">
+
+    <h2>Before and After Screenshots</h2>
+
+    <p class="subtitle">
+
+        Compare the actual website versions captured
+        from the base and AI head commits.
+
+    </p>
+
+    {% for comparison in comparisons %}
+
+        <h3 style="margin-top: 25px;">
+            {{ comparison.page_path }}
+        </h3>
+
+        <div class="validation-screenshot-grid">
+
+            <div class="validation-screenshot-card">
+
+                <h3>Before</h3>
+
+                {% if comparison.before %}
+
+                    <div class="validation-image-container">
+
+                        <a
+                            href="{% url 'serve_screenshot' comparison.before.id %}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+
+                            <img
+                                src="{% url 'serve_screenshot' comparison.before.id %}"
+                                alt="Website before AI changes"
+                            >
+
+                        </a>
+
+                    </div>
+
+                    <p class="validation-caption">
+
+                        Commit: {{ comparison.before.commit_sha }}
+                        <br>
+
+                        Viewport:
+                        {{ comparison.before.viewport_width }}
+                        &times;
+                        {{ comparison.before.viewport_height }}
+                        <br>
+
+                        Click the image to open the full screenshot.
+
+                    </p>
+
+                {% else %}
+
+                    <p>Before screenshot unavailable.</p>
+
+                {% endif %}
+
+            </div>
+
+            <div class="validation-screenshot-card">
+
+                <h3>After</h3>
+
+                {% if comparison.after %}
+
+                    <div class="validation-image-container">
+
+                        <a
+                            href="{% url 'serve_screenshot' comparison.after.id %}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+
+                            <img
+                                src="{% url 'serve_screenshot' comparison.after.id %}"
+                                alt="Website after AI changes"
+                            >
+
+                        </a>
+
+                    </div>
+
+                    <p class="validation-caption">
+
+                        Commit: {{ comparison.after.commit_sha }}
+                        <br>
+
+                        Viewport:
+                        {{ comparison.after.viewport_width }}
+                        &times;
+                        {{ comparison.after.viewport_height }}
+                        <br>
+
+                        Click the image to open the full screenshot.
+
+                    </p>
+
+                {% else %}
+
+                    <p>After screenshot unavailable.</p>
+
+                {% endif %}
+
+            </div>
+
+        </div>
+
+    {% empty %}
+
+        <p>No screenshot comparison available.</p>
+
+    {% endfor %}
+
+</section>
+
+
+<!-- Actual code differences -->
+
+<section class="validation-panel">
+
+    <h2>Actual Code Differences</h2>
+
+    <p class="subtitle">
+
+        Inspect the committed file changes and compare
+        them against the approved plan.
+
+    </p>
+
+    {% for change in file_changes %}
+
+        <div class="validation-diff">
+
+            <h3>{{ change.file_path }}</h3>
+
+            <p>
+
+                {{ change.get_change_type_display }}
+
+                &nbsp;
+
+                <strong class="validation-green">
+
+                    +{{ change.additions }}
+
+                </strong>
+
+                &nbsp;
+
+                <strong class="validation-red">
+
+                    -{{ change.deletions }}
+
+                </strong>
+
+            </p>
+
+            {% if change.diff_content %}
+
+                <pre class="validation-code">{{ change.diff_content }}</pre>
+
+            {% else %}
+
+                <p>Code differences unavailable.</p>
+
+            {% endif %}
+
+        </div>
+
+    {% empty %}
+
+        <p>No committed file changes recorded.</p>
+
+    {% endfor %}
+
+</section>
+<!-- AI execution information -->
+
+<section class="validation-panel">
+
+    <h2>AI Execution Information</h2>
+
+    <div class="validation-info-grid">
+
+        <div class="validation-info">
+
+            <span>AI Model</span>
+
+            <strong>{{ run.model_name }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Execution Status</span>
+
+            <strong>{{ run.get_status_display }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>AI Rounds</span>
+
+            <strong>{{ run.ai_round_count }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Tool Calls</span>
+
+            <strong>{{ run.tool_call_count }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Input Tokens</span>
+
+            <strong>{{ run.input_tokens }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Output Tokens</span>
+
+            <strong>{{ run.output_tokens }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Thinking Tokens</span>
+
+            <strong>{{ run.thinking_tokens }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Total Tokens</span>
+
+            <strong>{{ run.total_tokens }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Estimated AI Cost</span>
+
+            <strong>${{ run.estimated_cost }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Execution Duration</span>
+
+            <strong>
+                {{ run.execution_seconds }} seconds
+            </strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Termination Reason</span>
+
+            <strong>{{ run.termination_reason }}</strong>
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Completed At</span>
+
+            <strong>
+                {{ run.completed_at|default:"Not completed" }}
+            </strong>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+<!-- Automatic repair information -->
+
+<section class="validation-panel">
+
+    <h2>Automatic Repair Information</h2>
+
+    <div class="validation-info-grid">
+
+        <div class="validation-info">
+
+            <span>Automatic Repair Attempted</span>
+
+            {% if run.auto_fix_attempted %}
+
+                <strong>Yes</strong>
+
+            {% else %}
+
+                <strong>No</strong>
+
+            {% endif %}
+
+        </div>
+
+        <div class="validation-info">
+
+            <span>Latest Validation Attempt</span>
+
+            <strong>
+                {{ validation_attempt|default:"Not run" }}
+            </strong>
+
+        </div>
+
+    </div>
+
+    {% if repair_failure %}
+
+        <p>Automatic repair {{ repair_failure.get_status_display|lower }}.</p>
+        {% if repair_failure.arguments.stage %}
+            <p>Stage <code>{{ repair_failure.arguments.stage }}</code></p>
+            <p>Reason <code>{{ repair_failure.arguments.reason_code }}</code></p>
+            {% if repair_failure.arguments.path %}
+                <p>File <code>{{ repair_failure.arguments.path }}</code></p>
+            {% endif %}
+        {% elif security_blocked %}
+            <p>The audit recorded the security violation without the failed verification stage.</p>
+        {% endif %}
+
+    {% elif run.auto_fix_attempted %}
+
+        <p>
+
+            An automatic repair attempt was recorded.
+            Inspect the validation evidence and
+            AI Run Log for the outcome.
+
+        </p>
+
+    {% elif all_checks_passed %}
+
+        <p>
+
+            Automatic repair was not necessary
+            because all required HTML checks passed.
+
+        </p>
+
+    {% else %}
+
+        <p>
+
+            Automatic repair has not been attempted.
+            Inspect the execution and validation logs.
+
+        </p>
+
+    {% endif %}
+
+    <a
+        href="{% url 'run_log' change_request.id %}?run={{ run.id }}"
+        class="validation-button"
+        style="margin-top: 15px;"
+    >
+        View Complete Run Log
+    </a>
+
+</section>
+
+
+{% for message in messages %}
+    <div class="validation-notice {% if message.tags == 'error' %}validation-warning{% else %}validation-success{% endif %}" role="status">
+        {{ message }}
+    </div>
+{% endfor %}
+
+<!-- Human Reviewer decision section -->
+
+{% if review_mode %}
+
+    <section class="validation-panel">
+
+        <h2>Reviewer Decision</h2>
+
+        <p>
+
+            <strong>Reviewer:</strong>
+            {{ request.user.username }}
+
+        </p>
+
+        {% if final_review %}
+            <div class="validation-notice">
+                <strong>{{ final_review.get_decision_display }}</strong>
+                <p>Recorded by {{ final_review.reviewer.get_username }} on {{ final_review.reviewed_at|date:"M j, Y, H:i T" }}.</p>
+                {% if approval_audit and final_review.decision == "approved" %}
+                    <p>Approval recorded.{% if not deployment %} Deployment pending.{% endif %}</p>
+                    <p>Approved head <code>{{ approval_audit.arguments.head_commit_sha }}</code></p>
+                    {% if deployment %}
+                        <p>Deployment status {{ deployment.get_status_display }}</p>
+                        <p>Previous main <code>{{ deployment.previous_commit_sha }}</code></p>
+                        {% if deployment.deployed_commit_sha %}
+                            <p>Merge commit <code>{{ deployment.deployed_commit_sha }}</code></p>
+                        {% endif %}
+                        {% if live_check %}
+                            <p>Publication {{ live_check.arguments.publication_status }}</p>
+                            <p>Public content
+                                {% if live_check.arguments.live_content == "exact_match" %}Exact match
+                                {% elif live_check.arguments.live_content == "different" %}Different from merged commit
+                                {% else %}Unchecked{% endif %}
+                            </p>
+                        {% endif %}
+                        {% if deployment.status == "deploying" %}
+                            <p>GitHub merge verified. Website verification pending.</p>
+                            {% if can_verify_live %}
+                                <form method="post" action="{% url 'verify_deployment' deployment.id %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="validation-button validation-github">Check Live Deployment</button>
+                                </form>
+                            {% endif %}
+                        {% elif deployment.status == "live" and live_check.status == "success" and deployment.deployed_at %}
+                            <p><a href="{{ deployment.live_url }}" target="_blank" rel="noopener noreferrer">Verified live website</a></p>
+                            <p>Verified on {{ deployment.deployed_at|date:"M j, Y, H:i T" }}</p>
+                            <p><a href="{% url 'request_detail' change_request.pk %}#rollback-history">Individual rollback and history</a></p>
+                        {% elif deployment.status == "pending" and not deployment.error_message %}
+                            <p>Merge reserved. Verification is pending. If processing was interrupted, reconciliation is required.</p>
+                        {% endif %}
+                        {% if deployment.error_message %}
+                            <p>{{ deployment.error_message }}</p>
+                        {% endif %}
+                    {% elif can_merge %}
+                        <form method="post" action="{% url 'merge_approved_review' run.id %}">
+                            {% csrf_token %}
+                            <button type="submit" class="validation-button validation-github">Merge Approved Change</button>
+                        </form>
+                    {% elif merge_error %}
+                        <p>{{ merge_error }}</p>
+                    {% endif %}
+                    {% if approval_audit.arguments.failed_check_override %}
+                        <p><strong>Failed-check override reason</strong></p>
+                        <p>{{ final_review.comment|linebreaksbr }}</p>
+                    {% endif %}
+                {% elif final_review.decision == "approved" %}
+                    <p>This approval has no verified commit and evidence record.</p>
+                {% elif send_back_audit %}
+                    {% if not is_latest_run %}
+                        <p>A newer attempt has been reserved. See the <a href="{% url 'run_log' change_request.id %}">Run Log</a> for its current status.</p>
+                    {% elif send_back_audit.arguments.requires_plan_revision and change_request.status != "approved" %}
+                        <p>Fresh Editor plan approval is required before retry.</p>
+                    {% else %}
+                        <p>AI retry has not started.</p>
+                    {% endif %}
+                {% endif %}
+                {% if final_review.comment and not approval_audit.arguments.failed_check_override %}
+                    <p><strong>Reviewer comment</strong></p>
+                    <p>{{ final_review.comment|linebreaksbr }}</p>
+                {% endif %}
+            </div>
+        {% elif approval_token %}
+            <form method="post" action="{% url 'approve_review' run.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="review_token" value="{{ approval_token }}">
+                {% if failed_checks %}
+                    <div class="validation-notice validation-warning">
+                        <p>Approval requires an override reason for these failed checks.</p>
+                        <ul>
+                            {% for check in failed_checks %}
+                                <li>{{ check.get_check_type_display }} &middot; {{ check.page_path }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                {% else %}
+                    <div class="validation-notice">
+                        Automated checks passed. Review the actual changes before approval.
+                    </div>
+                {% endif %}
+                <label for="review-comment">
+                    <strong>Reviewer comment</strong>
+                </label>
+                <p>Feedback is required for Send Back{% if failed_checks %} and for failed-check approval{% endif %}.</p>
+                <textarea id="review-comment" name="comment" rows="5"
+                    maxlength="{{ review_comment_limit }}" {% if failed_checks %}required{% endif %}
+                    style="display: block; width: 100%; padding: 14px; border: 1px solid #cbd5e1; border-radius: 8px; margin: 12px 0 20px; box-sizing: border-box;"
+                ></textarea>
+                {% if can_send_back %}
+                    <label>
+                        <input type="checkbox" name="requires_plan_revision">
+                        Feedback requires a revised Editor-approved plan
+                    </label>
+                {% endif %}
+                <div class="validation-actions">
+                    {% if can_approve %}
+                    <button type="submit" class="validation-button validation-github">
+                        {% if failed_checks %}Approve with override{% else %}Approve{% endif %}
+                    </button>
+                    {% endif %}
+                    {% if can_send_back %}
+                    <button type="submit" class="validation-button" formaction="{% url 'send_back_review' run.id %}">
+                        Send Back
+                    </button>
+                    {% endif %}
+                </div>
+            </form>
+        {% else %}
+            <div class="validation-notice validation-warning">
+                Approval is blocked. {{ approval_error }}
+            </div>
+        {% endif %}
+
+    </section>
+
+{% endif %}
+
+{% endblock %}

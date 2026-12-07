@@ -121,6 +121,7 @@ EXPECTED_ARGUMENTS = {
     "search_files": {"query"},
 
     "write_file": {"path", "content"},
+    "replace_image": {"path", "source"},
 
 }
 
@@ -129,7 +130,7 @@ EXPECTED_ARGUMENTS = {
 # Return permitted tool declarations
 # ==========================================
 
-def get_tools(read_only=False):
+def get_tools(read_only=False, *, images=False):
 
     if read_only:
 
@@ -143,6 +144,16 @@ def get_tools(read_only=False):
 
         ]
 
+    if images:
+        return [*TOOLS, {
+            "type": "function", "name": "replace_image",
+            "description": "Replace an approved raster target with its exact approved repository source.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}, "source": {"type": "string"}},
+                "required": ["path", "source"],
+            },
+        }]
     return TOOLS
 
 
@@ -212,7 +223,7 @@ def execute_tool(
 
     )
 
-    if read_only and tool_name == "write_file":
+    if read_only and tool_name in {"write_file", "replace_image"}:
 
         raise GitHubSecurityError(
             "File writing is disabled in read-only mode."
@@ -300,9 +311,9 @@ def execute_tool(
 
         }
 
-    raise GitHubSecurityError(
-        "Unauthorized tool execution blocked."
-    )
+    if tool_name == "replace_image" and getattr(service, "image_replacements", None):
+        return {"success": True, "result": service.replace_image(**arguments)}
+    raise GitHubSecurityError("Unauthorized tool execution blocked.")
 
 
 # ==========================================

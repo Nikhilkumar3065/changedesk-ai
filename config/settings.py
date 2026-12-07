@@ -281,3 +281,20 @@ DEMO_SITE_REPOSITORIES = {
         "spice-garden-restaurant",
     ],
 }
+# ==========================================
+# Website Preview Configuration
+# ==========================================
+
+PREVIEW_ORIGIN = os.getenv(
+    "PREVIEW_ORIGIN",
+    "http://localhost:8001"
+).rstrip("/")
+
+PREVIEW_CACHE_ROOT = Path(
+    os.getenv(
+        "PREVIEW_CACHE_ROOT",
+        str(BASE_DIR / ".preview_cache")
+    )
+)
+
+PREVIEW_TTL_SECONDS = 3600

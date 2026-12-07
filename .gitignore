@@ -17,6 +17,8 @@ credentials.json
 token.json
 *.pem
 *.key
+*.eml
+*.mbox
 
 # Local databases and backups
 db.sqlite3
@@ -47,3 +49,5 @@ htmlcov/
 # Operating system files
 .DS_Store
 Thumbs.db
+# Temporary website preview storage
+.preview_cache/

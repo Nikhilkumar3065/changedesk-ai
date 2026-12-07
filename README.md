@@ -1,1193 +1,1003 @@
 # ChangeDesk AI
 
-### AI-Powered Website Maintenance and Agency Management Platform
+### AI-Powered Website Change Management Platform
 
-ChangeDesk AI is a multi-tenant web application designed to help digital agencies manage client websites and automate website change requests using artificial intelligence with human oversight.
+ChangeDesk AI is a multi-tenant, AI-powered website maintenance and change management platform that enables digital agencies to receive client website change requests, generate AI-assisted implementation plans, modify website files, validate changes, review modifications, deploy approved changes, and perform individual rollbacks.
 
-The platform receives website change requests through forms and emails, identifies the appropriate client website, generates structured change plans, obtains Editor approval and executes authorized website modifications using native AI function calling.
+The platform combines artificial intelligence, GitHub automation, automated website validation, email communication, and human approval to provide a controlled website maintenance workflow.
 
-AI-generated modifications are committed to isolated GitHub branches and submitted as pull requests without automatically modifying the live website.
+---
+
+## Technology Badges
+
+![Python](https://img.shields.io/badge/Python-3.11.3-blue?logo=python&logoColor=white)
+![Django](https://img.shields.io/badge/Django-5.2.20-092E20?logo=django&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?logo=postgresql&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-Database-3ECF8E?logo=supabase&logoColor=white)
+![Gemini](https://img.shields.io/badge/Google-Gemini_AI-4285F4?logo=google&logoColor=white)
+![HTML](https://img.shields.io/badge/HTML5-Frontend-E34F26?logo=html5&logoColor=white)
+![CSS](https://img.shields.io/badge/CSS3-Styling-1572B6?logo=css3&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-Frontend-F7DF1E?logo=javascript&logoColor=black)
+![GitHub](https://img.shields.io/badge/GitHub-Version_Control-181717?logo=github&logoColor=white)
+![Playwright](https://img.shields.io/badge/Playwright-Browser_Automation-2EAD33?logo=playwright&logoColor=white)
+![Gmail](https://img.shields.io/badge/Gmail-Email_Integration-EA4335?logo=gmail&logoColor=white)
+![Tests](https://img.shields.io/badge/Regression_Tests-121_Passed-success)
+
+---
+
+## Table of Contents
+
+- [Project Overview](#project-overview)
+- [Problem Statement](#problem-statement)
+- [Project Objectives](#project-objectives)
+- [Key Features](#key-features)
+- [Languages Used](#languages-used)
+- [Technology Stack](#technology-stack)
+- [Tools and Technologies](#tools-and-technologies)
+- [AI Model](#ai-model)
+- [System Architecture](#system-architecture)
+- [Application Workflow](#application-workflow)
+- [User Roles and Permissions](#user-roles-and-permissions)
+- [Application Modules](#application-modules)
+- [AI Native Tool Calling](#ai-native-tool-calling)
+- [Automated Validation](#automated-validation)
+- [Automatic Repair](#automatic-repair)
+- [Website Preview](#website-preview)
+- [Human Review](#human-review)
+- [Deployment and Rollback](#deployment-and-rollback)
+- [Email Notification System](#email-notification-system)
+- [Background Worker](#background-worker)
+- [Database Architecture](#database-architecture)
+- [Project Structure](#project-structure)
+- [Sample Client Websites](#sample-client-websites)
+- [Installation and Setup](#installation-and-setup)
+- [Application Commands](#application-commands)
+- [Security Features](#security-features)
+- [Testing and Verification](#testing-and-verification)
+- [Actual Project Demonstration](#actual-project-demonstration)
+- [Project Benefits](#project-benefits)
+- [Author](#author)
+
+---
+
+## Project Overview
+
+Digital agencies frequently receive website maintenance requests from clients through emails and other communication channels.
+
+These requests may include:
+
+- Updating contact information.
+- Changing website headings.
+- Updating membership prices.
+- Modifying opening hours.
+- Updating promotional content.
+- Correcting broken internal links.
+- Adding missing image alt attributes.
+- Correcting HTML page titles.
+- Replacing approved website images.
+
+Traditionally, these changes require developers to manually understand the request, locate the correct website files, implement modifications, perform testing, and publish the updated website.
+
+ChangeDesk AI automates this workflow using artificial intelligence while maintaining human control over implementation authorization and production deployment.
+
+The application allows multiple digital agencies to independently manage their client websites, team members, email accounts, GitHub credentials, AI executions, approvals, and deployment history.
+
+---
+
+## Problem Statement
+
+Manual website maintenance creates several challenges for digital agencies:
+
+- Time-consuming handling of client change requests.
+- Difficulty identifying the correct website and page.
+- Repetitive development tasks.
+- Delays in implementing minor website changes.
+- Risk of modifying unrelated website content.
+- Inconsistent testing and validation.
+- Limited visibility into change history.
+- Difficulty tracking AI-generated modifications.
+- Risk of unauthorized production deployment.
+- Difficulty reversing individual website changes.
+- Lack of centralized client communication.
+
+ChangeDesk AI addresses these challenges through a centralized, AI-assisted website change management system.
+
+---
+
+## Project Objectives
+
+The primary objectives of ChangeDesk AI are:
+
+- Automate repetitive website maintenance activities.
+- Convert client requests into structured implementation plans.
+- Integrate artificial intelligence with real development tools.
+- Maintain human approval before AI execution and production deployment.
+- Protect website repositories from unauthorized changes.
+- Validate AI-generated modifications automatically.
+- Provide visual and technical evidence of website changes.
+- Maintain client communication within original email conversations.
+- Track AI execution costs, tokens, and tool usage.
+- Support individual website change rollback.
+- Maintain secure data isolation between digital agencies.
+
+---
+
+## Key Features
+
+| Feature | Description |
+|---|---|
+| Multi-Tenant Architecture | Supports multiple independent digital agency workspaces |
+| User Authentication | Secure login, registration, and logout |
+| Role-Based Access Control | Admin, Editor, and Reviewer permissions |
+| Team Management | Invite and manage agency team members |
+| Client Website Management | Register and manage client websites and repositories |
+| Agency Settings | Configure agency-specific credentials and AI limits |
+| Email Integration | Receive website change requests through Gmail |
+| Request Forms | Create website change requests through the application |
+| AI Request Identification | Identify the intended client website and target page |
+| Client Clarification | Request additional information when necessary |
+| AI Change Planning | Generate structured website modification plans |
+| Plan Versioning | Preserve previous plans and approval history |
+| Editor Approval | Authorize implementation before AI execution |
+| Native AI Tool Calling | Allow Gemini to interact with restricted backend tools |
+| GitHub Integration | Read files, create branches, publish commits, and open PRs |
+| Background Processing | Execute authorized AI jobs through a durable worker |
+| Automated Validation | Check links, image references, alt attributes, and titles |
+| Automatic Repair | Attempt one controlled repair of eligible validation failures |
+| Before-and-After Screenshots | Capture visual evidence from exact Git commits |
+| Website Preview | Generate isolated, signed previews |
+| Code Differences | Display actual modified lines |
+| Human Review | Inspect AI-generated changes before deployment |
+| Send Back | Return changes to the Editor with Reviewer feedback |
+| AI Retry | Execute a new authorized attempt while preserving history |
+| Failed-Check Override | Record reasoned approval for eligible unresolved checks |
+| Production Deployment | Merge Reviewer-approved changes into the default branch |
+| Live Verification | Verify publication and actual public website content |
+| Email Notifications | Send received, ready, and live notifications |
+| Individual Rollback | Reverse selected deployed changes |
+| Execution Run Log | Track model usage, costs, tool calls, and outcomes |
+| Image Asset Operations | Replace approved compatible PNG assets |
+| Security Controls | Enforce workspace, repository, branch, and file restrictions |
+
+---
+
+## Languages Used
+
+| Language | Version / Type | Purpose |
+|---|---|---|
+| Python | 3.11.3 | Backend development, AI integration, validation, automation |
+| HTML | HTML5 | Application templates and client websites |
+| CSS | CSS3 | User interface styling and responsive layouts |
+| JavaScript | JavaScript | Frontend interactions and browser functionality |
+| SQL | PostgreSQL SQL | Database operations and relational data management |
+| Markdown | Markdown | Project documentation |
+| PowerShell | Windows Shell | Local development and management commands |
+| Bash | Shell | Server and deployment process commands |
 
 ---
 
 ## Technology Stack
 
-| Component | Technology |
+| Layer | Technology |
 |---|---|
-| Programming Language | Python 3.11.3 |
-| Backend Framework | Django 5.2.20 |
-| Frontend | HTML, CSS, JavaScript |
-| Database | Supabase PostgreSQL |
+| Frontend | HTML5, CSS3, JavaScript |
+| Backend | Python, Django |
+| Template Engine | Django Templates |
+| Database | PostgreSQL |
+| Cloud Database | Supabase |
 | Database Driver | Psycopg |
-| AI Provider | Google Gemini |
+| Artificial Intelligence | Google Gemini |
 | AI Model | gemini-3.5-flash-lite |
-| AI SDK | Google GenAI |
-| AI Interface | Gemini Interactions API |
-| AI Tools | Native Function Calling |
-| Repository Integration | GitHub REST API |
-| Email Sending | Gmail SMTP |
-| Email Retrieval | Gmail IMAP |
-| Credential Encryption | Cryptography - Fernet |
+| AI SDK | Google Gen AI SDK |
+| AI Execution | Gemini Interactions API |
+| AI Integration | Native Function Calling |
+| Email Integration | Gmail SMTP and IMAP |
+| Repository Management | GitHub REST and GraphQL APIs |
 | Browser Automation | Playwright |
 | Browser Engine | Chromium |
-| Environment Management | Python-dotenv |
-| HTTP Requests | Requests |
-| Sample Website Hosting | GitHub Pages |
+| Background Processing | Django Management Commands |
+| Worker Coordination | PostgreSQL Advisory Locks |
+| Client Website Hosting | GitHub Pages |
 | Version Control | Git and GitHub |
-
-Exact installed dependency versions are available in `requirements.txt`.
+| Environment Configuration | Environment Variables |
+| Testing | Django Test Framework |
 
 ---
 
-## Application Features
-
-### 1. User Authentication
-
-- User registration.
-- User login and logout.
-- Secure password hashing.
-- Session-based authentication.
-- CSRF-protected forms.
-- Authentication-protected application routes.
-- Automatic workspace creation during registration.
-- Automatic Admin role assignment to agency creators.
-
-### 2. Multi-Tenant Agency Management
-
-- Independent agency workspaces.
-- Workspace-specific users.
-- Workspace-specific client websites.
-- Workspace-specific change requests.
-- Workspace-specific GitHub credentials.
-- Workspace-specific Gmail inboxes.
-- Workspace-specific AI execution limits.
-- Workspace-specific AI execution logs.
-- Backend-enforced workspace isolation.
-
-### 3. Role-Based Access Control
-
-The platform supports three user roles:
-
-- Admin
-- Editor
-- Reviewer
-
-Permissions are centralized in `core/permissions.py`.
-
-Backend authorization checks prevent unauthorized access to application resources.
-
-Unauthorized actions return HTTP 403 responses, while inaccessible workspace resources return HTTP 404 responses.
-
-### 4. Team Management
-
-- Admin-controlled team invitations.
-- Email-based invitations.
-- Explicit role selection.
-- Secure invitation token generation.
-- SHA-256 invitation token hashing.
-- Invitation expiration.
-- One-time invitation acceptance.
-- Invitation history.
-- Existing user invitation acceptance.
-- New user registration through invitation links.
-- Automatic workspace and role assignment.
-- Copyable invitation links.
-
-### 5. Client Website Management
-
-- Register client websites.
-- Edit client website information.
-- Store client names and email addresses.
-- Store website names and slugs.
-- Store GitHub repository information.
-- Store default branch information.
-- Store live website URLs.
-- Validate repository access.
-- Prevent duplicate repository registrations.
-- Workspace-specific repository allowlists.
-- Restrict unauthorized website access.
-
-### 6. Agency Settings
-
-Each agency can independently configure:
-
-- GitHub account owner.
-- GitHub personal access token.
-- Gmail inbox address.
-- Gmail application password.
-- Maximum AI tool calls.
-- Maximum AI interaction rounds.
-- Maximum execution duration.
-- Maximum output tokens.
-- Maximum estimated cost.
-- Maximum concurrent runs per website.
-- Maximum automatic repair attempts.
-
-GitHub access tokens and Gmail application passwords are encrypted before database storage using Fernet encryption.
-
-The Settings interface provides connection verification for:
-
-- GitHub REST API.
-- Gmail SMTP.
-- Gmail IMAP.
-
-### 7. Change Request Management
-
-Change requests can originate from:
-
-- Application forms.
-- Incoming client emails.
-
-The system supports:
-
-- Change request creation.
-- Request listing.
-- Request details.
-- Request filtering.
-- Website assignment.
-- Target page identification.
-- Request source tracking.
-- Request status tracking.
-- Request description management.
-- Workspace-based access restrictions.
-
-### 8. Email Processing
-
-- Independent Gmail inboxes for each agency.
-- Gmail IMAP synchronization.
-- Incoming email parsing.
-- Automatic change request creation during inbox synchronization.
-- Email-based website identification.
-- Duplicate email prevention.
-- IMAP UID synchronization tracking.
-- Original email thread preservation.
-- Client clarification emails.
-- Clarification reply processing.
-- Existing request updates from client replies.
-- Request received acknowledgement emails.
-- Email delivery status tracking.
-
-Incoming emails are processed using workspace-specific mailbox credentials.
-
-Email synchronization currently runs through Django management commands.
-
-### 9. AI Website Identification
-
-ChangeDesk AI identifies the relevant website and target page using:
-
-- Client request title.
-- Client request description.
-- Registered website names.
-- Repository names.
-- Client email information.
-- Website page content.
-- Client clarification replies.
-- Gemini AI.
-
-The system restricts website identification to the assigned agency's registered websites.
-
-Ambiguous or incomplete requests are marked as clarification required.
-
-### 10. Client Clarification
-
-When a request does not contain sufficient information:
-
-1. The request is marked as clarification required.
-2. A clarification email is sent in the original email thread.
-3. The client's reply is retrieved during inbox synchronization.
-4. The existing request is updated.
-5. Website and page identification is performed again.
-
-Duplicate clarification notifications are prevented.
-
-The reply is associated with the existing request instead of creating another change request.
-
-### 11. AI-Generated Change Plans
-
-Gemini generates structured change plans containing:
-
-- Request summary.
-- Identified website.
-- Target pages.
-- Target files.
-- Planned modifications.
-
-Planning uses read-only website content.
-
-The system validates:
-
-- Plan structure.
-- Required fields.
-- Authorized repository files.
-- Target page information.
-- Target file information.
-
-Each change plan is stored with a version number and status.
-
-No website files are modified during planning.
-
-### 12. Human Plan Approval
-
-Editors can:
-
-- Review generated change plans.
-- Approve plans.
-- Reject plans.
-- Regenerate plans.
-
-The application records:
-
-- Approved plan version.
-- Approving Editor.
-- Approval timestamp.
-
-Regenerated plans receive a new version number and require fresh approval.
-
-An approved plan cannot be silently replaced through the normal planning workflow.
-
-AI execution requires an approved change plan.
-
-### 13. Restricted GitHub Service
-
-The GitHub service provides controlled operations for:
-
-- Repository information.
-- Authorized branch information.
-- Repository file listing.
-- File reading.
-- File searching.
-- Staging authorized file modifications.
-- Creating isolated AI branches.
-- Committing changes.
-- Retrieving changed files.
-- Retrieving commit differences.
-- Creating pull requests.
-
-The repository, credentials and branch are determined by the backend.
-
-The initial execution service supports existing HTML, CSS and JavaScript files within authorized demo repositories.
-
-### 14. Native AI Function Calling
-
-ChangeDesk AI uses actual native function calling through the Gemini Interactions API.
-
-AI model:
-
-`gemini-3.5-flash-lite`
-
-Available native tools:
-
-| Tool | Description |
+## Tools and Technologies
+
+| Tool / Technology | Category | Usage in ChangeDesk AI |
+|---|---|---|
+| Python | Programming Language | Core backend logic and automation |
+| Django | Web Framework | Authentication, routing, ORM, forms, and application services |
+| Django ORM | Database Management | Database queries and relational model management |
+| Django Templates | Frontend Rendering | Dynamic application pages |
+| Django Management Commands | Automation | Worker execution, validation, notifications, and administrative operations |
+| PostgreSQL | Relational Database | Persistent storage of application data |
+| Supabase | Cloud Database | Hosting the PostgreSQL database |
+| Psycopg | Database Driver | Connecting Django with PostgreSQL |
+| Google Gemini | Artificial Intelligence | Request identification, planning, implementation, and repair |
+| Google Gen AI SDK | AI Integration | Communication with Gemini |
+| Gemini Interactions API | AI Execution | Native tool-based AI interactions |
+| GitHub REST API | Repository Automation | Repository inspection, branch operations, PR management, and verification |
+| GitHub GraphQL API | Repository Automation | Controlled commit creation and expected-head protection |
+| GitHub Pages | Website Hosting | Public hosting of sample client websites |
+| GitHub Actions | Publication Pipeline | Website publication and deployment status |
+| Git | Version Control | Source code tracking and history |
+| Gmail SMTP | Email Delivery | Sending client notifications and clarification emails |
+| Gmail IMAP | Email Retrieval | Reading incoming client requests and replies |
+| Python Requests | HTTP Communication | External API and HTTP operations |
+| Playwright | Browser Automation | Screenshot generation and frontend verification |
+| Chromium | Browser Engine | Rendering website snapshots and application pages |
+| PostgreSQL Advisory Locks | Concurrency Control | Preventing conflicting worker operations |
+| Credential Encryption | Security | Protecting stored mailbox and GitHub credentials |
+| Signed Preview Tokens | Security | Controlled, expiring website preview access |
+| Environment Variables | Configuration | Secure application configuration |
+| Django Test Framework | Testing | Unit, integration, permission, and regression testing |
+| unittest.mock | Testing | Isolating external API and SMTP operations |
+| Visual Studio Code | IDE | Application development and debugging |
+| PowerShell | Terminal | Windows development commands |
+
+---
+
+## AI Model
+
+ChangeDesk AI uses the Google Gemini model:
+
+```text
+gemini-3.5-flash-lite
+```
+
+### AI Capabilities
+
+The AI model is used for:
+
+- Understanding client change requests.
+- Identifying the correct client website.
+- Identifying relevant website pages and files.
+- Generating structured implementation plans.
+- Reading authorized website source files.
+- Implementing approved changes.
+- Processing Reviewer feedback.
+- Performing authorized validation repair attempts.
+- Generating implementation summaries.
+
+### Native Function Calling
+
+Gemini interacts with backend functions through native tool calling rather than relying only on generated text responses.
+
+The application controls which tools are available and validates every authorized operation before execution.
+
+The AI cannot independently approve its own work, authorize production deployment, or bypass repository and workspace restrictions.
+
+### AI Execution Limits
+
+Each agency can configure AI execution limits.
+
+Supported limits include:
+
+| Setting | Purpose |
 |---|---|
-| list_files | Lists authorized website files |
-| read_file | Reads authorized website file content |
-| search_files | Searches website content |
-| write_file | Stages changes to an approved target file |
+| Maximum Tool Calls | Restricts backend tool usage |
+| Maximum AI Rounds | Limits model interaction rounds |
+| Maximum Execution Duration | Restricts processing duration |
+| Maximum Output Tokens | Controls generated output |
+| Maximum Estimated Cost | Restricts estimated execution expense |
+| Maximum Automatic Repair Attempts | Limits repair attempts |
+| Maximum Concurrent Runs Per Website | Prevents conflicting AI executions |
 
-The backend validates tool names, arguments and file paths before executing operations.
-
-AI does not receive:
-
-- GitHub access tokens.
-- Gmail passwords.
-- Database credentials.
-- Arbitrary repository access.
-- Arbitrary shell access.
-- Direct merge operations.
-- Deployment permissions.
-
-### 15. AI Execution Service
-
-The AI execution service validates:
-
-- Editor authorization.
-- Workspace ownership.
-- Change request ownership.
-- Approved change plan.
-- Assigned client website.
-- GitHub credentials.
-- Approved target files.
-- Configured execution limits.
-
-Execution operations include:
-
-1. Creating an AI Run record.
-2. Acquiring a website execution slot.
-3. Loading the authorized website.
-4. Sending the approved change plan to Gemini.
-5. Processing native AI tool calls.
-6. Validating tool arguments.
-7. Executing authorized operations.
-8. Recording tool execution results.
-9. Tracking token usage.
-10. Tracking estimated model cost.
-11. Verifying staged changes.
-12. Publishing changes to an isolated branch when requested.
-13. Creating a GitHub pull request.
-14. Recording actual file differences.
-15. Updating execution status.
-
-The execution service is available through Django management commands.
-
-### 16. AI Branches and Pull Requests
-
-AI modifications are published to isolated GitHub branches.
-
-Branch naming convention:
-
-```text
-ai/change-<request_id>
-```
-
-Retry branch naming convention:
-
-```text
-ai/change-<request_id>-attempt-<attempt_number>
-```
-
-The backend records:
-
-- AI branch name.
-- Base commit SHA.
-- Head commit SHA.
-- Pull request number.
-- Pull request URL.
-- Modified files.
-- Added lines.
-- Deleted lines.
-- Actual file differences.
-
-Pull requests contain:
-
-- Change request ID.
-- AI Run ID.
-- Website name.
-- Approved plan version.
-- Approved plan summary.
-- Modified files.
-- Intended changes.
-- AI model information.
-
-The AI execution service does not automatically merge pull requests or publish changes to the live website.
-
-### 17. AI Run Logs
-
-The Run Log interface displays:
-
-- AI Run ID.
-- Workspace.
-- Client website.
-- Change request ID.
-- Attempt number.
-- AI model name.
-- Approved plan reference.
-- Execution status.
-- Input tokens.
-- Output tokens.
-- Thinking tokens.
-- Total tokens.
-- Estimated model cost.
-- Tool call count.
-- AI interaction rounds.
-- Execution duration.
-- Configured execution limits.
-- Execution start time.
-- Completion time.
-- Tool execution history.
-- Sanitized tool arguments.
-- Tool execution results.
-- Tool execution duration.
-- Execution errors.
-- Termination reason.
-- GitHub branch.
-- Base commit.
-- Head commit.
-- Pull request URL.
-- Actual file differences.
-
-Execution history is restricted to the selected workspace and change request.
-
-### 18. Application Dashboard
-
-- Responsive sidebar navigation.
-- Role-specific navigation.
-- Workspace information.
-- Authenticated user information.
-- User role display.
-- Client website statistics.
-- Change request statistics.
-- Pending review statistics.
-- Live change statistics.
-- Shared Django template layout.
-- Mobile-responsive interface.
+Every AI Run stores a snapshot of the applicable execution settings.
 
 ---
 
 ## System Architecture
 
-```text
-                         User Browser
-                              |
-                              v
-                       Django Application
-                              |
-              +---------------+---------------+
-              |               |               |
-              v               v               v
-        Authentication   Agency Settings   Client Sites
-           and RBAC
-              |               |               |
-              +---------------+---------------+
-                              |
-                              v
-                     Supabase PostgreSQL
-                              |
-                              v
-                      Change Requests
-                        /          \
-                       /            \
-                Form Request     Gmail Inbox
-                                     |
-                                     v
-                              Email Processing
-                                     |
-                         +-----------+
-                         |
-                         v
-                Website Identification
-                         |
-                         v
-                  Client Clarification
-                    (if required)
-                         |
-                         v
-                 AI-Generated Change Plan
-                         |
-                         v
-                    Editor Approval
-                         |
-                         v
-                 Gemini Interactions API
-                         |
-                         v
-                 Native Function Calling
-                         |
-                         v
-                 Restricted GitHub Service
-                         |
-                         v
-                   Isolated AI Branch
-                         |
-                         v
-                    GitHub Commit
-                         |
-                         v
-                    Pull Request
-                         |
-                         v
-                     AI Run Logs
+```mermaid
+flowchart TD
+    A[Client Email or Request Form] --> B[Django Application]
+    B --> C[Request Identification]
+    C --> D[Gemini AI Planning]
+    D --> E[Editor Approval]
+    E --> F[PostgreSQL Job Reservation]
+    F --> G[Workflow Worker]
+    G --> H[Gemini Native Tool Calling]
+    H --> I[GitHub AI Branch and Pull Request]
+    I --> J[Automated Validation]
+    J --> K[Playwright Screenshots]
+    K --> L[Automatic Repair When Eligible]
+    L --> M[Human Review]
+    M --> N{Reviewer Decision}
+    N -->|Send Back| O[Editor Retry Authorization]
+    O --> F
+    N -->|Approve| P[Authorized GitHub Merge]
+    P --> Q[GitHub Pages Publication]
+    Q --> R[Live Website Verification]
+    R --> S[Deployment History]
+    S --> T[Individual Rollback]
+    B <--> U[(Supabase PostgreSQL)]
+    B <--> V[Gmail SMTP and IMAP]
+    H <--> W[GitHub APIs]
 ```
 
----
+### Architecture Components
 
-## Website Change Workflow
-
-```text
-Client Request
-      |
-      v
-Website and Page Identification
-      |
-      v
-Clarification (if required)
-      |
-      v
-AI-Generated Change Plan
-      |
-      v
-Editor Review and Approval
-      |
-      v
-AI Execution
-      |
-      v
-Authorized File Modifications
-      |
-      v
-Isolated GitHub Branch
-      |
-      v
-Commit Changes
-      |
-      v
-Create Pull Request
-      |
-      v
-Checking
-```
-
-The implemented request-to-pull-request workflow preserves the main branch and prevents automatic publication of AI-generated changes.
-
----
-
-## Request Statuses
-
-| Status | Description |
+| Component | Responsibility |
 |---|---|
-| draft | Request created as a draft |
-| clarification_required | Additional client information is required |
-| plan_pending | Request is awaiting AI planning |
-| plan_ready | AI-generated plan is available |
-| approved | Editor approved the change plan |
-| ai_building | AI execution is running |
-| checking | Changes are awaiting validation |
-| needs_human_review | Changes require human review |
-| needs_human | Human intervention is required |
-| sent_back | Changes were returned for correction |
-| deploying | Deployment is being processed |
-| live | Approved changes are live |
-| failed | Request processing failed |
-| rolled_back | Previously deployed changes were reverted |
-| cancelled | Request was cancelled |
-
-These statuses are defined in the database model to support the website maintenance lifecycle.
-
-The verified execution workflow currently reaches the `checking` status.
+| Django Application | Frontend, authentication, authorization, and workflow management |
+| PostgreSQL Database | Persistent storage and operation reservations |
+| Gemini AI Service | Identification, planning, implementation, and repair |
+| GitHub Service | Repository operations and commit verification |
+| Validation Service | Automated website checks |
+| Screenshot Service | Visual comparison evidence |
+| Preview Service | Isolated website previews |
+| Review Service | Reviewer decisions and retry authorization |
+| Deployment Service | Authorized merging and live verification |
+| Rollback Service | Individual change reversal |
+| Notification Service | Client email communication |
+| Workflow Worker | Durable background processing |
 
 ---
 
-## AI Execution Limits
+## Application Workflow
 
-Each agency can configure its own execution limits.
-
-Default configuration:
-
-| Limit | Default Value |
-|---|---:|
-| Maximum tool calls | 25 |
-| Maximum AI rounds | 15 |
-| Maximum execution duration | 180 seconds |
-| Maximum output tokens | 8192 |
-| Maximum estimated cost | $0.25 |
-| Maximum concurrent runs per website | 1 |
-| Maximum automatic repair attempts | 1 |
-
-Execution limits are saved with each AI Run.
-
-Token usage, tool calls, interaction rounds and estimated costs are checked throughout the execution loop.
-
-Estimated cost represents calculated model usage based on configured pricing, not actual billing.
-
-Network operations may occasionally extend beyond the configured execution deadline.
+```text
+Client Submits Website Change Request
+                |
+                v
+Website and Page Identification
+                |
+                v
+AI Generates Change Plan
+                |
+                v
+Editor Reviews and Approves Plan
+                |
+                v
+Editor Queues AI Execution
+                |
+                v
+Background Worker Processes Request
+                |
+                v
+Gemini Reads Authorized Website Files
+                |
+                v
+Gemini Implements Approved Changes
+                |
+                v
+Isolated AI Branch Created
+                |
+                v
+GitHub Commit and Pull Request
+                |
+                v
+Automated Website Validation
+                |
+                v
+Before-and-After Screenshots
+                |
+                v
+Automatic Repair When Eligible
+                |
+                v
+Human Review
+                |
+       +--------+--------+
+       |                 |
+    Approve           Send Back
+       |                 |
+       v                 v
+Authorized Merge     Reviewer Feedback
+       |                 |
+       v                 v
+Live Verification    Authorized AI Retry
+       |
+       v
+Deployment History
+       |
+       v
+Individual Rollback When Requested
+```
 
 ---
 
-## Role-Based Permissions
+## User Roles and Permissions
 
-| Feature | Admin | Editor | Reviewer |
-|---|---|---|---|
+ChangeDesk AI implements three primary agency roles.
+
+### Admin
+
+The Admin is responsible for managing the agency workspace and its configuration.
+
+Responsibilities include:
+
+- Managing team members.
+- Inviting new users.
+- Managing client websites.
+- Configuring agency mailbox credentials.
+- Configuring GitHub credentials.
+- Managing AI execution settings.
+- Viewing agency requests and dashboard information.
+
+### Editor
+
+The Editor is responsible for preparing and authorizing website modifications.
+
+Responsibilities include:
+
+- Creating change requests.
+- Reviewing incoming client requests.
+- Generating AI change plans.
+- Editing draft plans.
+- Approving implementation plans.
+- Starting authorized AI execution.
+- Reviewing execution logs.
+- Processing Reviewer feedback.
+- Authorizing AI retries.
+
+### Reviewer
+
+The Reviewer is responsible for reviewing implementation evidence and authorizing website deployment.
+
+Responsibilities include:
+
+- Inspecting original client requests.
+- Reviewing approved plans.
+- Comparing website screenshots.
+- Inspecting actual code differences.
+- Reviewing automated validation results.
+- Approving website modifications.
+- Sending changes back with feedback.
+- Recording eligible failed-check overrides with reasons.
+- Authorizing GitHub merges.
+- Verifying live deployments.
+- Performing individual rollbacks.
+
+### Permission Matrix
+
+| Functionality | Admin | Editor | Reviewer |
+|---|:---:|:---:|:---:|
 | View Dashboard | Yes | Yes | Yes |
 | View Client Websites | Yes | Yes | Yes |
-| Register Client Websites | Yes | No | No |
-| Edit Client Websites | Yes | No | No |
+| Manage Client Websites | Yes | No | No |
 | Manage Team Members | Yes | No | No |
-| Invite Members | Yes | No | No |
-| Manage Agency Settings | Yes | No | No |
+| Configure Mailbox | Yes | No | No |
+| Configure GitHub Access | Yes | No | No |
+| Manage AI Settings | Yes | No | No |
 | View Change Requests | Yes | Yes | Yes |
-| Create Form Requests | No | Yes | No |
+| Create Change Requests | No | Yes | No |
+| Edit Draft Plans | No | Yes | No |
 | Approve Change Plans | No | Yes | No |
-| Reject Change Plans | No | Yes | No |
-| Regenerate Change Plans | No | Yes | No |
-| Execute Approved AI Changes | No | Yes | No |
-| View AI Run Logs | Yes | Yes | Yes |
+| Run AI | No | Yes | No |
+| Authorize AI Retry | No | Yes | No |
+| Review Website Changes | No | No | Yes |
+| Approve Deployment | No | No | Yes |
+| Send Back Changes | No | No | Yes |
+| Merge Approved Changes | No | No | Yes |
+| Verify Live Deployment | No | No | Yes |
+| Rollback Changes | No | No | Yes |
 
-Permission rules are centralized in:
+---
+
+## Application Modules
+
+### 1. Authentication Module
+
+Provides secure user registration, authentication, logout, session management, and access control.
+
+### 2. Workspace Management Module
+
+Allows multiple digital agencies to independently manage their data and operations.
+
+Each workspace maintains its own:
+
+- Team members.
+- Client websites.
+- Mailbox configuration.
+- GitHub credentials.
+- AI execution settings.
+- Change requests.
+- AI Runs.
+- Review history.
+- Deployment history.
+
+### 3. Team Management Module
+
+Supports agency team invitations and role assignment.
+
+Users can accept invitation links and join their authorized agency workspace.
+
+### 4. Client Website Management Module
+
+Maintains registered client website information, including:
+
+- Website name.
+- Client name.
+- Client email.
+- Repository owner.
+- Repository name.
+- Default branch.
+- Registered website URL.
+
+### 5. Agency Settings Module
+
+Provides agency-specific configuration for:
+
+- Gmail mailbox credentials.
+- GitHub repository access.
+- AI execution limits.
+- Connection status.
+- Credential management.
+
+Sensitive credentials are stored securely and are not exposed to the frontend.
+
+### 6. Change Request Management Module
+
+Supports website change requests originating from:
+
+- Client email.
+- Application request form.
+
+Each request stores its description, source, website, target page, requester details, status, and execution history.
+
+### 7. Client Clarification Module
+
+When a client request does not contain sufficient information, the application supports requesting clarification through the original email conversation.
+
+Clarification information is associated with the existing change request.
+
+### 8. AI Planning Module
+
+Generates a structured website implementation plan containing:
+
+- Change summary.
+- Target website pages.
+- Authorized files.
+- Planned modifications.
+
+The Editor must approve the plan before implementation begins.
+
+### 9. Plan Versioning Module
+
+Supports draft plans, editing, approval, rejection, and controlled revision.
+
+Previous approved plan contents and approval history are preserved.
+
+Reviewer feedback can require a newly approved plan version before retry.
+
+### 10. AI Execution Module
+
+Executes approved website changes using Gemini native tool calling.
+
+The AI operates within authorized repository and file boundaries.
+
+### 11. Run Log Module
+
+Provides execution transparency by displaying:
+
+- AI model.
+- Execution attempt.
+- Approved plan.
+- Tool call history.
+- Tool arguments and safe results.
+- Input token usage.
+- Output token usage.
+- Thinking tokens when recorded.
+- Total tokens.
+- Estimated execution cost.
+- Execution duration.
+- Configured execution limits.
+- GitHub branch and PR details.
+- Modified files.
+- Automatic repair outcome.
+- Termination reason.
+
+### 12. Validation Module
+
+Automatically checks modified website pages and records the results against the associated AI commit.
+
+### 13. Screenshot Module
+
+Captures website screenshots before and after AI implementation using Playwright and Chromium.
+
+### 14. Preview Module
+
+Generates isolated website previews using exact repository snapshots and signed, expiring access links.
+
+### 15. Human Review Module
+
+Provides Reviewer approval, Send Back, reasoned override, and feedback-based retry functionality.
+
+### 16. Deployment Module
+
+Merges Reviewer-approved changes and verifies the actual public website before marking the deployment live.
+
+### 17. Notification Module
+
+Provides received, ready-for-review, and approved-and-live email notifications.
+
+### 18. Rollback Module
+
+Supports reversing individual deployed changes without rewriting Git history.
+
+### 19. Workflow Worker Module
+
+Processes durable AI execution jobs, inbox polling, validation, repair, and notification dispatch.
+
+### 20. Image Asset Module
+
+Supports controlled replacement of existing compatible PNG assets using explicitly authorized image sources within the same repository.
+
+Binary file integrity is checked using image validation and content hashes.
+
+---
+
+## AI Native Tool Calling
+
+The following table describes the main tool capabilities exposed through the AI execution service.
+
+| Tool Capability | Description |
+|---|---|
+| List Files | Lists permitted website repository files |
+| Read File | Reads authorized website source files |
+| Search Content | Locates relevant website content where supported |
+| Write File | Stages authorized website modifications |
+| Image Asset Replacement | Replaces an approved PNG with a compatible authorized repository asset |
+
+GitHub branch creation, commit publishing, and pull request creation are controlled by backend services.
+
+### Tool Security
+
+Every tool operation is restricted by:
+
+- Workspace ownership.
+- Registered website identity.
+- Authorized GitHub repository.
+- Approved change plan.
+- Authorized file paths.
+- Isolated AI branch.
+- Expected commit identity.
+- Execution limits.
+
+The AI cannot obtain unrestricted filesystem or network access.
+
+---
+
+## Automated Validation
+
+After AI-generated changes are published to an isolated branch, the application performs automated website validation.
+
+| Validation Check | Description |
+|---|---|
+| Broken Internal Links | Detects invalid internal website links |
+| Missing Alt Attributes | Detects images without required alt attributes |
+| Missing Images | Detects unavailable local image references |
+| Missing Page Titles | Detects missing or invalid HTML title elements |
+
+Validation results contain:
+
+- Page path.
+- Check type.
+- Validation status.
+- Validation attempt number.
+- Associated commit SHA.
+- Detailed findings.
+
+Automated checks are performed against the actual AI-generated website snapshot.
+
+Human review remains necessary because successful HTML checks do not guarantee that every change matches the client's request.
+
+---
+
+## Automatic Repair
+
+When an eligible automated validation check fails, ChangeDesk AI can initiate one controlled automatic repair attempt.
+
+The repair workflow includes:
+
+1. Identify the failed validation check.
+2. Verify repair eligibility.
+3. Verify the remaining execution budget.
+4. Reserve the automatic repair attempt.
+5. Provide the relevant failure information to Gemini.
+6. Allow restricted repair tool operations.
+7. Verify that the repair remains within the authorized scope.
+8. Publish the repair when verification succeeds.
+9. Perform another validation attempt.
+
+If the repair cannot be completed safely, the request is marked:
 
 ```text
-core/permissions.py
+Needs Human
 ```
 
-AI execution management commands are intended for trusted application operators and validate the specified Editor's workspace membership.
+The application blocks unrelated HTML modifications, unauthorized file writes, unsafe markup, and violations of approved repair scope.
+
+Actual blocked repair attempts and the resulting security decisions are preserved in the Run Log.
 
 ---
 
-## Sample Client Websites
+## Website Preview
 
-Three independent sample client websites are used to demonstrate website maintenance requests.
+The application supports isolated before-and-after website previews.
 
-Each website has a separate GitHub repository and live GitHub Pages deployment.
+Preview functionality includes:
 
-### CarePlus Clinic
+- Base commit snapshots.
+- AI head commit snapshots.
+- Associated HTML, CSS, JavaScript, and supported assets.
+- Signed preview access.
+- Expiring preview links.
+- Separate preview origin.
+- Workspace-aware authorization.
+- Exact commit verification.
 
-A healthcare website presenting clinic information, medical services, doctors and contact information.
+### Before-and-After Screenshots
 
-Pages:
+Playwright renders the original and modified website pages using Chromium.
 
-- Home
-- About
-- Services
-- Doctors
-- Contact
-
-GitHub Repository:
-
-https://github.com/Nikhilkumar3065/careplus-clinic
-
-Live Website:
-
-https://nikhilkumar3065.github.io/careplus-clinic/
-
-### FitZone Gym
-
-A fitness website presenting gym information, training programs and membership plans.
-
-Pages:
-
-- Home
-- About
-- Programs
-- Membership
-- Contact
-
-GitHub Repository:
-
-https://github.com/Nikhilkumar3065/fitzone-gym
-
-Live Website:
-
-https://nikhilkumar3065.github.io/fitzone-gym/
-
-### Spice Garden Restaurant
-
-A restaurant website presenting restaurant information, food menus, gallery and contact details.
-
-Pages:
-
-- Home
-- About
-- Menu
-- Gallery
-- Contact
-
-GitHub Repository:
-
-https://github.com/Nikhilkumar3065/spice-garden-restaurant
-
-Live Website:
-
-https://nikhilkumar3065.github.io/spice-garden-restaurant/
-
----
-
-## Sample Website Defects
-
-The sample websites contain intentional maintenance issues.
-
-These include:
-
-- Broken internal links.
-- Missing image alt attributes.
-- Missing HTML page titles.
-- Oversized image files.
-- Outdated contact information.
-
-These defects provide realistic website maintenance and AI evaluation scenarios.
-
----
-
-## Demonstration Workspaces
-
-The development environment contains two independent agency workspaces.
-
-### Digital Agency A
-
-Assigned websites:
-
-- CarePlus Clinic
-- FitZone Gym
-
-Team members:
-
-| Username | Role |
-|---|---|
-| agency_admin_a | Admin |
-| agency_editor_a | Editor |
-| agency_reviewer_a | Reviewer |
-
-### Digital Agency B
-
-Assigned website:
-
-- Spice Garden Restaurant
-
-Team members:
-
-| Username | Role |
-|---|---|
-| agency_admin_b | Admin |
-
-Each agency uses independent GitHub credentials, Gmail inbox configuration and AI execution limits.
-
-Demo account passwords, Gmail passwords and GitHub tokens are not published in the repository.
-
----
-
-## PostgreSQL Database Schema
-
-The application uses PostgreSQL hosted on Supabase.
-
-Database models, relationships, constraints and migrations are managed through Django ORM.
-
-The database contains 20 application tables in addition to Django's built-in authentication, administration and session tables.
-
-Tenant-owned application tables contain workspace foreign keys.
-
-### Table 1: core_workspace
-
-Stores agency workspace information.
-
-| Field | Description |
-|---|---|
-| id | Primary key |
-| name | Workspace name |
-| slug | Unique workspace identifier |
-| created_at | Creation timestamp |
-| updated_at | Last update timestamp |
-
-### Table 2: core_workspacemember
-
-Stores workspace members and assigned roles.
-
-| Field | Description |
-|---|---|
-| id | Primary key |
-| workspace_id | Associated workspace |
-| user_id | Associated Django user |
-| role | Admin, Editor or Reviewer |
-| is_active | Membership status |
-| joined_at | Membership creation timestamp |
-
-### Table 3: core_invitation
-
-Stores team invitations.
-
-Important fields:
-
-- id
-- workspace_id
-- email
-- role
-- token_hash
-- invited_by_id
-- status
-- expires_at
-- accepted_at
-- created_at
-
-### Table 4: core_clientsite
-
-Stores client website information.
-
-Important fields:
-
-- id
-- workspace_id
-- client_name
-- client_email
-- site_name
-- site_slug
-- github_owner
-- github_repo
-- github_branch
-- live_url
-- credential_alias
-- is_active
-- created_by_id
-- created_at
-- updated_at
-
-### Table 5: core_mailbox
-
-Stores agency email inbox configuration.
-
-Important fields:
-
-- id
-- workspace_id
-- email_address
-- encrypted_app_password
-- connection_status
-- last_tested_at
-- last_uid
-- uid_validity
-- last_synced_at
-- is_active
-- updated_at
-
-### Table 6: core_changerequest
-
-Stores website modification requests.
-
-Important fields:
-
-- id
-- workspace_id
-- site_id
-- created_by_id
-- source
-- title
-- description
-- requester_email
-- target_page
-- status
-- retry_count
-- created_at
-- updated_at
-- live_at
-
-Supported request sources:
-
-- form
-- email
-- health_scan
-
-### Table 7: core_emailthread
-
-Stores email conversation relationships.
-
-Important fields:
-
-- id
-- workspace_id
-- mailbox_id
-- change_request_id
-- subject
-- sender_email
-- original_message_id
-- latest_message_id
-- created_at
-
-### Table 8: core_emailmessage
-
-Stores incoming and outgoing email messages.
-
-Important fields:
-
-- id
-- workspace_id
-- mailbox_id
-- thread_id
-- direction
-- message_id
-- in_reply_to
-- references
-- sender
-- recipient
-- subject
-- body
-- notification_type
-- delivery_status
-- imap_uid
-- created_at
-
-Notification types include:
-
-- request
-- clarification
-- clarification_reply
-- received
-- ready
-- live
-- other
-
-### Table 9: core_changeplan
-
-Stores versioned AI-generated change plans.
-
-| Field | Description |
-|---|---|
-| id | Primary key |
-| workspace_id | Associated workspace |
-| change_request_id | Associated request |
-| version_number | Plan version |
-| summary | AI-generated request summary |
-| target_pages | Target page list |
-| target_files | Authorized target file list |
-| planned_changes | Intended modification list |
-| status | Plan approval status |
-| approved_by_id | Approving Editor |
-| approved_at | Approval timestamp |
-| created_at | Creation timestamp |
-
-Plan statuses:
-
-- draft
-- approved
-- rejected
-- superseded
-
-### Table 10: core_airun
-
-Stores AI execution attempts.
-
-Important fields:
-
-- id
-- workspace_id
-- change_request_id
-- change_plan_id
-- attempt_number
-- model_name
-- branch_name
-- base_commit_sha
-- head_commit_sha
-- pull_request_number
-- pull_request_url
-- status
-- input_tokens
-- output_tokens
-- thinking_tokens
-- total_tokens
-- estimated_cost
-- tool_call_count
-- ai_round_count
-- execution_limits
-- execution_seconds
-- termination_reason
-- error_message
-- auto_fix_attempted
-- started_at
-- completed_at
-
-### Table 11: core_toolcalllog
-
-Stores native AI tool execution history.
-
-| Field | Description |
-|---|---|
-| id | Primary key |
-| workspace_id | Associated workspace |
-| ai_run_id | Associated AI Run |
-| tool_name | Native function name |
-| arguments | Sanitized tool arguments |
-| result_summary | Tool execution summary |
-| status | Success, failed or blocked |
-| duration_ms | Execution duration |
-| created_at | Execution timestamp |
-
-### Table 12: core_filechange
-
-Stores actual committed file modifications.
-
-| Field | Description |
-|---|---|
-| id | Primary key |
-| workspace_id | Associated workspace |
-| ai_run_id | Associated AI Run |
-| file_path | Modified repository file |
-| change_type | Added, modified or deleted |
-| diff_content | Actual file differences |
-| additions | Added line count |
-| deletions | Deleted line count |
-| created_at | Creation timestamp |
-
-### Table 13: core_checkresult
-
-Database model for website validation results.
-
-Supports recording website checks such as:
-
-- Broken links.
-- Missing image alt attributes.
-- Missing page titles.
-- Missing images.
-- Oversized images.
-- Screenshot checks.
-
-### Table 14: core_screenshot
-
-Database model for website screenshot records and visual comparison artifacts.
-
-### Table 15: core_review
-
-Database model for human review decisions and review information.
-
-### Table 16: core_deployment
-
-Database model for website deployment and rollback records.
-
-### Table 17: core_healthscan
-
-Database model for website health scan executions.
-
-### Table 18: core_healthissue
-
-Database model for website maintenance issues detected during health scans.
-
-### Table 19: core_githubcredential
-
-Stores encrypted agency-specific GitHub credentials.
-
-| Field | Description |
-|---|---|
-| id | Primary key |
-| workspace_id | Associated workspace |
-| github_owner | GitHub account owner |
-| encrypted_token | Encrypted GitHub access token |
-| is_active | Credential status |
-| connection_status | Connection verification status |
-| last_tested_at | Last connection test |
-| created_at | Creation timestamp |
-| updated_at | Last update timestamp |
-
-### Table 20: core_aiexecutionsettings
-
-Stores agency-specific AI execution limits.
-
-| Field | Description |
-|---|---|
-| id | Primary key |
-| workspace_id | Associated workspace |
-| max_tool_calls | Maximum native tool calls |
-| max_ai_rounds | Maximum AI rounds |
-| max_execution_seconds | Maximum execution duration |
-| max_output_tokens | Maximum output token allowance |
-| max_estimated_cost | Maximum estimated model cost |
-| max_auto_fix_attempts | Maximum automatic repairs |
-| max_concurrent_runs_per_site | Website execution concurrency limit |
-
-The complete database definitions, field types, constraints and relationships are maintained in:
+Screenshots are captured at:
 
 ```text
-core/models.py
-core/migrations/
+1440 × 900
 ```
+
+The Reviewer can compare:
+
+- Original website appearance.
+- AI-modified website appearance.
+- Actual changed lines.
+- Automated validation results.
+
+Preview links shared with external clients require a client-accessible HTTPS preview origin.
 
 ---
 
-## Database Relationships
+## Human Review
+
+The human review interface provides:
+
+- Original client request.
+- Client clarification information.
+- Approved change plan.
+- Authorized files.
+- GitHub pull request details.
+- Before-and-after screenshots.
+- Validation results.
+- Actual code differences.
+- Automatic repair information.
+- AI execution statistics.
+
+### Approve
+
+An authorized Reviewer can approve an eligible change after inspecting its implementation evidence.
+
+Approval is associated with the exact reviewed commit.
+
+### Send Back
+
+The Reviewer can reject the current implementation and provide corrective feedback.
+
+The previous AI Run, plan, screenshots, validation checks, and pull request are preserved.
+
+### AI Retry
+
+An Editor can authorize a fresh AI attempt following a valid Send Back decision.
+
+The application can require a new approved plan version when the Reviewer requests plan revision.
+
+### Failed-Check Approval
+
+Eligible unresolved validation failures can be approved only with an explicit Reviewer reason.
+
+Security-blocked or uncertain AI operations cannot bypass their restrictions through this feature.
+
+---
+
+## Deployment and Rollback
+
+### Deployment
+
+The production deployment process requires:
+
+1. Valid Editor-approved plan.
+2. Completed AI execution.
+3. Required review evidence.
+4. Authorized Reviewer approval.
+5. Verified pull request identity.
+6. Verified approved head commit.
+7. Authorized GitHub merge.
+8. GitHub Pages publication.
+9. Public website content verification.
+
+The application does not mark a change live merely because a GitHub merge has completed.
+
+The published website must match the verified deployment evidence.
+
+### Individual Rollback
+
+ChangeDesk AI supports reversing an individual deployed change.
+
+Rollback functionality:
+
+- Requires authorized Reviewer confirmation.
+- Records a rollback reason.
+- Verifies the original deployment.
+- Preserves unrelated subsequent changes when safely possible.
+- Detects conflicting modifications.
+- Creates a new auditable Git commit.
+- Preserves original repository history.
+- Preserves original deployment records.
+- Verifies rollback publication.
+- Prevents duplicate rollback of the same change.
+
+The application blocks conflicting or uncertain operations instead of automatically overwriting unrelated website content.
+
+---
+
+## Email Notification System
+
+ChangeDesk AI integrates with Gmail using SMTP and IMAP.
+
+### Incoming Email Processing
+
+IMAP is used to:
+
+- Read incoming client change requests.
+- Identify clarification replies.
+- Associate messages with existing requests.
+- Preserve original message identifiers.
+- Prevent duplicate message processing.
+- Process agency mailboxes independently.
+
+### Outgoing Email Notifications
+
+SMTP is used for the following notification types:
+
+| Notification | Purpose |
+|---|---|
+| Request Received | Confirms receipt of a client website request |
+| Clarification | Requests additional information when necessary |
+| Ready for Review | Provides a preview of the prepared website changes |
+| Approved and Live | Provides the verified live website link |
+
+### Email Threading
+
+Email-originated requests preserve the original conversation using:
+
+- Original message ID.
+- In-Reply-To header.
+- References header.
+- Original subject.
+- Original client recipient.
+- Authorized agency mailbox.
+
+### Delivery Protection
+
+The notification system includes:
+
+- Delivery reservation.
+- Duplicate prevention.
+- Delivery status tracking.
+- Confirmed failure handling.
+- Uncertain delivery handling.
+- Workspace-specific mailbox authorization.
+
+Requests without an original email thread are handled without fabricating conversation history.
+
+---
+
+## Background Worker
+
+ChangeDesk AI uses a durable background processing mechanism built with Django management commands and PostgreSQL.
+
+The worker processes authorized AI executions without requiring the browser to remain blocked during the entire execution.
+
+### Worker Responsibilities
+
+- Claim queued AI executions.
+- Verify execution authorization.
+- Enforce configured limits.
+- Execute Gemini tool interactions.
+- Publish authorized website modifications.
+- Perform automated validation.
+- Generate screenshots.
+- Process eligible automatic repairs.
+- Update request statuses.
+- Poll configured agency mailboxes.
+- Dispatch eligible client notifications.
+- Handle interrupted operations.
+
+### Concurrency Protection
+
+PostgreSQL advisory locks and atomic database operations prevent conflicting workers from claiming the same job.
+
+The worker requires a direct or session-pooled PostgreSQL connection that supports session advisory locks.
+
+### Interrupted-Run Recovery
+
+The application preserves execution records across restarts.
+
+Operations with uncertain external effects are blocked for reconciliation instead of being blindly repeated.
+
+---
+
+## Database Architecture
+
+ChangeDesk AI uses PostgreSQL hosted on Supabase.
+
+The database stores relational application data with workspace ownership and persistent operation history.
+
+### Main Database Entities
+
+| Entity | Purpose |
+|---|---|
+| User | Application authentication accounts |
+| Workspace | Independent digital agency |
+| Workspace Member | Workspace membership and role assignment |
+| Invitation | Team member invitation records |
+| Client Website | Registered websites and repository information |
+| Mailbox | Agency email configuration |
+| GitHub Credential | Encrypted agency GitHub access |
+| AI Execution Settings | Configurable agency execution limits |
+| Change Request | Client website modification request |
+| Email Thread | Original client email conversation |
+| Email Message | Incoming and outgoing email records |
+| Change Plan | AI-generated implementation plans and versions |
+| AI Run | AI execution history |
+| Tool Call Log | Native tool calls and execution audit information |
+| File Change | Modified files and code differences |
+| Check Result | Automated validation findings |
+| Screenshot | Before-and-after visual evidence |
+| Review | Reviewer approval and Send Back decisions |
+| Deployment | Website deployment and rollback history |
+
+### Database Relationships
 
 ```text
 Workspace
     |
-    +-- WorkspaceMember
+    +-- Workspace Members
+    +-- Invitations
+    +-- Client Websites
+    +-- Mailboxes
+    +-- GitHub Credentials
+    +-- AI Execution Settings
     |
-    +-- Invitation
-    |
-    +-- GitHubCredential
-    |
-    +-- AIExecutionSettings
-    |
-    +-- Mailbox
-    |      |
-    |      +-- EmailThread
-    |             |
-    |             +-- EmailMessage
-    |
-    +-- ClientSite
-           |
-           +-- ChangeRequest
-           |      |
-           |      +-- EmailThread
-           |      |
-           |      +-- ChangePlan
-           |      |
-           |      +-- AIRun
-           |             |
-           |             +-- ToolCallLog
-           |             |
-           |             +-- FileChange
-           |             |
-           |             +-- CheckResult
-           |             |
-           |             +-- Screenshot
-           |
-           +-- HealthScan
-                  |
-                  +-- HealthIssue
+    +-- Change Requests
+            |
+            +-- Email Threads
+            |       |
+            |       +-- Email Messages
+            |
+            +-- Change Plans
+            |
+            +-- AI Runs
+                    |
+                    +-- Tool Call Logs
+                    +-- File Changes
+                    +-- Validation Results
+                    +-- Screenshots
+                    +-- Reviews
+                    +-- Deployments
+                            |
+                            +-- Rollback Records
 ```
-
----
-
-## Security Implementation
-
-### Authentication Security
-
-- Django password hashing.
-- Session-based authentication.
-- CSRF protection.
-- Authentication-protected routes.
-- Secure invitation tokens.
-
-### Workspace Security
-
-- Workspace-specific database queries.
-- Workspace-specific member authorization.
-- Workspace-specific website access.
-- Workspace-specific change request access.
-- Workspace-specific AI execution records.
-- Workspace-specific credentials.
-
-### Credential Security
-
-- Fernet-encrypted GitHub access tokens.
-- Fernet-encrypted Gmail application passwords.
-- Environment-based encryption key.
-- Secret values excluded from normal application logs.
-- Private environment configuration excluded from Git.
-
-### AI Execution Security
-
-- Approved plan required before execution.
-- Backend-controlled repository selection.
-- Backend-controlled branch selection.
-- Workspace-specific repository allowlists.
-- Restricted native AI tools.
-- Strict tool argument validation.
-- Existing-file modification restrictions.
-- Approved target file restrictions.
-- Execution limits.
-- Duplicate execution prevention.
-- Website execution concurrency controls.
-
-### Restricted Files and Directories
-
-The AI execution service blocks access to restricted paths such as:
-
-```text
-.env
-.env.*
-.git/
-.github/
-config/
-credentials.json
-token.json
-credentials.js
-token.js
-secrets.js
-```
-
-The service also blocks:
-
-- Absolute paths.
-- Path traversal.
-- Unauthorized directories.
-- Unsupported file types.
-- Unauthorized file modifications.
-- Direct AI commits to the main branch.
-- Automatic pull request merging.
 
 ---
 
 ## Project Structure
 
+The main application is organized into configuration, core application modules, services, templates, management commands, and regression tests.
+
 ```text
 changedesk-ai/
 |
 |-- config/
-|   |-- __init__.py
 |   |-- settings.py
 |   |-- test_settings.py
+|   |-- preview_settings.py
+|   |-- preview_urls.py
 |   |-- urls.py
 |   |-- asgi.py
 |   |-- wsgi.py
@@ -1195,68 +1005,66 @@ changedesk-ai/
 |-- core/
 |   |-- migrations/
 |   |
-|   |-- management/
-|   |   |-- __init__.py
-|   |   |-- commands/
-|   |       |-- __init__.py
-|   |       |-- sync_inboxes.py
-|   |       |-- identify_requests.py
-|   |       |-- clarify_requests.py
-|   |       |-- notify_received.py
-|   |       |-- generate_plans.py
-|   |       |-- run_ai.py
-|   |
 |   |-- services/
-|   |   |-- __init__.py
+|   |   |-- ai_service.py
+|   |   |-- ai_tools.py
+|   |   |-- github_service.py
 |   |   |-- email_service.py
 |   |   |-- identification_service.py
-|   |   |-- notification_service.py
-|   |   |-- clarification_service.py
 |   |   |-- planning_service.py
-|   |   |-- github_service.py
-|   |   |-- ai_tools.py
-|   |   |-- ai_service.py
+|   |   |-- notification_service.py
+|   |   |-- validation_context.py
+|   |   |-- validation_service.py
+|   |   |-- validation_workflow.py
+|   |   |-- validation_status.py
+|   |   |-- screenshot_service.py
+|   |   |-- preview_service.py
+|   |   |-- preview_storage.py
+|   |   |-- repair_service.py
+|   |   |-- repair_scope.py
+|   |   |-- repair_execution.py
+|   |   |-- repair_github_service.py
+|   |   |-- repair_publish_service.py
+|   |   |-- review_service.py
+|   |   |-- deployment_service.py
+|   |   |-- rollback_service.py
+|   |   |-- workflow_service.py
+|   |   |-- image_assets.py
+|   |
+|   |-- management/
+|   |   |-- commands/
+|   |       |-- run_ai.py
+|   |       |-- validate_changes.py
+|   |       |-- notify_received.py
+|   |       |-- workflow_worker.py
 |   |
 |   |-- templates/
 |   |   |-- core/
 |   |       |-- base.html
-|   |       |-- settings.html
-|   |       |-- request_form.html
-|   |       |-- request_list.html
+|   |       |-- login.html
 |   |       |-- request_detail.html
+|   |       |-- validation_detail.html
 |   |       |-- run_log.html
 |   |
-|   |-- __init__.py
-|   |-- admin.py
-|   |-- apps.py
 |   |-- models.py
-|   |-- views.py
 |   |-- forms.py
 |   |-- permissions.py
-|   |-- encryption.py
-|   |-- settings_forms.py
-|   |-- settings_views.py
-|   |-- request_forms.py
+|   |-- views.py
 |   |-- request_views.py
+|   |-- validation_views.py
+|   |-- preview_views.py
 |   |-- run_log_views.py
 |   |-- urls.py
+|   |
 |   |-- tests.py
 |   |-- test_settings_models.py
 |   |-- test_encryption.py
+|   |-- test_repair.py
+|   |-- test_ready_notification.py
+|   |-- test_rollback.py
+|   |-- test_workflow.py
 |
-|-- test_files/
-|   |-- test_database.py
-|   |-- test_email_thread.py
-|   |-- test_function_calling.py
-|   |-- test_gemini.py
-|   |-- test_github.py
-|   |-- test_github_write.py
-|   |-- test_gmail.py
-|   |-- test_permissions.py
-|   |-- test_playwright.py
-|   |-- verify_agency_github.py
-|   |-- verify_native_tools.py
-|
+|-- screenshots/
 |-- .env.example
 |-- .gitignore
 |-- manage.py
@@ -1264,24 +1072,103 @@ changedesk-ai/
 |-- README.md
 ```
 
+The structure above highlights the primary application files and services.
+
+Runtime-generated screenshots, temporary previews, local credentials, virtual environments, and caches are excluded from version control.
+
+---
+
+## Sample Client Websites
+
+ChangeDesk AI includes three independent sample client websites built using HTML, CSS, and JavaScript.
+
+### 1. CarePlus Clinic
+
+A healthcare website containing:
+
+- Home page.
+- About page.
+- Services page.
+- Doctors page.
+- Contact page.
+
+Repository:
+
+https://github.com/Nikhilkumar3065/careplus-clinic
+
+Live Website:
+
+https://nikhilkumar3065.github.io/careplus-clinic/
+
+### 2. FitZone Gym
+
+A fitness website containing:
+
+- Home page.
+- About page.
+- Membership page.
+- Programs page.
+- Contact page.
+
+Repository:
+
+https://github.com/Nikhilkumar3065/fitzone-gym
+
+Live Website:
+
+https://nikhilkumar3065.github.io/fitzone-gym/
+
+### 3. Spice Garden Restaurant
+
+A restaurant website containing:
+
+- Home page.
+- About page.
+- Menu page.
+- Gallery page.
+- Contact page.
+
+Repository:
+
+https://github.com/Nikhilkumar3065/spice-garden-restaurant
+
+Live Website:
+
+https://nikhilkumar3065.github.io/spice-garden-restaurant/
+
+### Website Summary
+
+| Website | Category | Repository | Live Website |
+|---|---|---|---|
+| CarePlus Clinic | Healthcare | [GitHub](https://github.com/Nikhilkumar3065/careplus-clinic) | [Visit Website](https://nikhilkumar3065.github.io/careplus-clinic/) |
+| FitZone Gym | Fitness | [GitHub](https://github.com/Nikhilkumar3065/fitzone-gym) | [Visit Website](https://nikhilkumar3065.github.io/fitzone-gym/) |
+| Spice Garden Restaurant | Restaurant | [GitHub](https://github.com/Nikhilkumar3065/spice-garden-restaurant) | [Visit Website](https://nikhilkumar3065.github.io/spice-garden-restaurant/) |
+
+The sample websites provide realistic environments for testing AI-assisted website maintenance, automated validation, deployment, and rollback.
+
 ---
 
 ## Installation and Setup
 
 ### Prerequisites
 
-- Python 3.11 or compatible version.
-- Git.
-- PostgreSQL database.
-- Gemini API key.
-- Authorized GitHub repository access.
-- Gmail account with application password.
-- Internet connectivity.
+Install or configure the following:
+
+- Python 3.11
+- Git
+- PostgreSQL or Supabase PostgreSQL
+- Google Gemini API access
+- GitHub account and authorized repository access
+- Gmail mailbox with appropriate SMTP and IMAP access
+- Visual Studio Code or another code editor
 
 ### Step 1: Clone the Repository
 
 ```bash
 git clone https://github.com/Nikhilkumar3065/changedesk-ai.git
+```
+
+```bash
 cd changedesk-ai
 ```
 
@@ -1291,35 +1178,35 @@ cd changedesk-ai
 python -m venv venv
 ```
 
-Activate on Windows:
+### Step 3: Activate the Virtual Environment
+
+Windows PowerShell:
 
 ```powershell
 .\venv\Scripts\Activate.ps1
 ```
 
-Activate on Linux or macOS:
+Windows Command Prompt:
+
+```cmd
+venv\Scripts\activate
+```
+
+Linux or macOS:
 
 ```bash
 source venv/bin/activate
 ```
 
-### Step 3: Install Dependencies
+### Step 4: Install Dependencies
 
 ```bash
-python -m pip install -r requirements.txt
-```
-
-### Step 4: Install Playwright Chromium
-
-```bash
-python -m playwright install chromium
+pip install -r requirements.txt
 ```
 
 ### Step 5: Configure Environment Variables
 
-For a new installation, copy `.env.example` to `.env`.
-
-Windows:
+Windows PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
@@ -1331,77 +1218,43 @@ Linux or macOS:
 cp .env.example .env
 ```
 
-Configure the required environment variables:
+Open the `.env` file and configure the values required by the existing application settings.
 
-```env
-DJANGO_SECRET_KEY=
-DJANGO_DEBUG=True
-DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
-DJANGO_CSRF_TRUSTED_ORIGINS=
+The environment configuration includes settings for:
 
-DB_NAME=postgres
-DB_USER=
-DB_PASSWORD=
-DB_HOST=
-DB_PORT=5432
-DB_SSLMODE=require
+- Django secret key.
+- Database connection.
+- Gemini API access.
+- Credential encryption.
+- Application host configuration.
+- Preview origin.
+- Production security configuration.
 
-GEMINI_API_KEY=
-GEMINI_MODEL=gemini-3.5-flash-lite
+Use `.env.example` as the source of the exact supported configuration names.
 
-CREDENTIAL_ENCRYPTION_KEY=
+Agency-specific GitHub and Gmail credentials are managed through the application settings.
 
-GITHUB_TOKEN=
-GITHUB_OWNER=Nikhilkumar3065
+Never commit actual credentials or the configured `.env` file to GitHub.
 
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=465
-EMAIL_HOST_USER=
-EMAIL_HOST_PASSWORD=
-
-IMAP_HOST=imap.gmail.com
-IMAP_PORT=993
-```
-
-Global GitHub and email configuration is retained for standalone integration tests and global email functionality.
-
-Agency-specific website execution and inbox synchronization use credentials stored through the agency Settings interface.
-
-### Step 6: Generate Django Secret Key
-
-For a new installation:
+### Step 6: Install Playwright Chromium
 
 ```bash
-python -c "from dotenv import set_key; from django.core.management.utils import get_random_secret_key; set_key('.env', 'DJANGO_SECRET_KEY', get_random_secret_key())"
+python -m playwright install chromium
 ```
 
-### Step 7: Generate Credential Encryption Key
-
-For a new installation:
-
-```bash
-python -c "from cryptography.fernet import Fernet; from dotenv import set_key; set_key('.env', 'CREDENTIAL_ENCRYPTION_KEY', Fernet.generate_key().decode())"
-```
-
-Do not regenerate the encryption key for an existing installation containing encrypted credentials.
-
-The encryption key must remain stable and be backed up securely.
-
-### Step 8: Verify Configuration
-
-```bash
-python manage.py check
-```
-
-### Step 9: Apply Database Migrations
+### Step 7: Apply Database Migrations
 
 ```bash
 python manage.py migrate
 ```
 
-Use a PostgreSQL database dedicated to ChangeDesk AI.
+### Step 8: Verify Django Configuration
 
-### Step 10: Start the Application
+```bash
+python manage.py check
+```
+
+### Step 9: Start the Django Application
 
 ```bash
 python manage.py runserver
@@ -1409,410 +1262,426 @@ python manage.py runserver
 
 Open:
 
+```text
 http://127.0.0.1:8000/
+```
 
-### Step 11: Configure Agency Settings
+### Step 10: Start the Isolated Preview Service
 
-Access the appropriate agency workspace and configure:
+Open a separate terminal with the virtual environment activated.
 
-- Team members.
-- Authorized client websites.
-- GitHub credentials.
-- Gmail inbox credentials.
-- AI execution limits.
+```bash
+python manage.py runserver localhost:8001 --settings=config.preview_settings
+```
 
-The demo repository allowlists are configured on the backend.
+The local preview origin is:
 
-A fresh installation requires appropriate workspace records and repository allowlist configuration.
+```text
+http://localhost:8001
+```
+
+External client preview links must use a separately configured HTTPS preview origin.
+
+### Step 11: Start the Workflow Worker
+
+Open another terminal with the virtual environment activated.
+
+```bash
+python manage.py workflow_worker --interval 15 --inbox-interval 60
+```
+
+The worker processes authorized jobs and periodically checks configured inboxes.
+
+Use a direct or session-pooled PostgreSQL connection to support advisory locking.
 
 ---
 
-## Management Commands
+## Application Commands
 
-All commands should be executed from the application root directory.
-
-### Initialize Email Synchronization
+### Start the Application
 
 ```bash
-python manage.py sync_inboxes --initialize
+python manage.py runserver
 ```
 
-Initializes synchronization for newly configured mailboxes.
-
-### Synchronize Incoming Emails
+### Start the Preview Application
 
 ```bash
-python manage.py sync_inboxes
+python manage.py runserver localhost:8001 --settings=config.preview_settings
 ```
 
-Retrieves new client emails from configured agency inboxes.
-
-### Identify Websites and Target Pages
-
-```bash
-python manage.py identify_requests
-```
-
-Identify a specific request:
-
-```bash
-python manage.py identify_requests --request-id 1
-```
-
-### Process Client Clarifications
-
-```bash
-python manage.py clarify_requests
-```
-
-Processes clarification replies and sends clarification questions when required.
-
-### Send Received Notifications
-
-```bash
-python manage.py notify_received
-```
-
-Sends acknowledgement emails for eligible email-originated change requests.
-
-### Generate AI Change Plans
-
-```bash
-python manage.py generate_plans
-```
-
-Generate a specific plan:
-
-```bash
-python manage.py generate_plans --request-id 1
-```
-
-### Execute an Approved Plan in Stage-Only Mode
-
-```bash
-python manage.py run_ai --workspace-id 1 --request-id 1 --editor agency_editor_a
-```
-
-Stage-only mode allows AI to modify files in memory without creating GitHub branches, commits or pull requests.
-
-Staged modifications are discarded when the command finishes.
-
-### Execute and Publish Approved Changes
-
-```bash
-python manage.py run_ai --workspace-id 1 --request-id 1 --editor agency_editor_a --publish
-```
-
-Publishing mode:
-
-- Executes the approved change plan.
-- Creates an isolated AI branch.
-- Commits authorized file changes.
-- Creates a GitHub pull request.
-- Records execution details.
-- Records actual file differences.
-
-The command requires an eligible approved request.
-
-The commands above use the demonstration workspace and request IDs.
-
----
-
-## Testing
-
-### Django System Checks
+### Check Application Configuration
 
 ```bash
 python manage.py check
 ```
 
-### Dependency Verification
+### Check Preview Configuration
 
 ```bash
-python -m pip check
+python manage.py check --settings=config.preview_settings
 ```
 
-### Migration Verification
+### Apply Migrations
 
 ```bash
-python manage.py makemigrations --check --dry-run
+python manage.py migrate
 ```
 
-### Automated Django Tests
+### Check Migration Status
 
 ```bash
-python manage.py test core.tests core.test_settings_models core.test_encryption --settings=config.test_settings -v 1
+python manage.py showmigrations
 ```
 
-Automated tests use isolated test settings and do not modify the development Supabase database.
-
-Latest verified result:
-
-```text
-Found 36 test(s).
-Creating test database for alias 'default'...
-System check identified no issues (0 silenced).
-
-....................................
-
-Ran 36 tests in 2.001s
-
-OK
-
-Destroying test database for alias 'default'...
-```
-
-### Standalone Integration Tests
-
-Standalone integration scripts are organized inside:
-
-```text
-test_files/
-```
-
-Database connection:
+### Start the Background Worker
 
 ```bash
-python -m test_files.test_database
+python manage.py workflow_worker --interval 15 --inbox-interval 60
 ```
 
-Gemini API:
+### Process One Worker Cycle
 
 ```bash
-python -m test_files.test_gemini
+python manage.py workflow_worker --once
 ```
 
-Native function calling:
+The unrestricted cycle can also process configured inboxes and eligible notifications.
+
+### Process One Authorized Request
 
 ```bash
-python -m test_files.test_function_calling
+python manage.py workflow_worker --once --workspace-id ID --request-id ID
 ```
 
-GitHub repository reading:
+Replace `ID` with the authorized workspace and request identifiers.
+
+This mode processes the specified queued request without polling inboxes or dispatching unrelated notifications.
+
+### Run Website Validation
 
 ```bash
-python -m test_files.test_github
+python manage.py validate_changes --workspace-id ID --run-id ID
 ```
 
-GitHub writing:
+### Process Ready-for-Review Notification
 
 ```bash
-python -m test_files.test_github_write
+python manage.py notify_received --ready --workspace-id ID --run-id ID
 ```
 
-Gmail connectivity:
+### Process Approved-and-Live Notification
 
 ```bash
-python -m test_files.test_gmail
+python manage.py notify_received --live --workspace-id ID --deployment-id ID
 ```
 
-Email threading:
+Notification commands require eligible records and configured agency credentials.
+
+### Run Regression Tests
 
 ```bash
-python -m test_files.test_email_thread
+python manage.py test core --settings=config.test_settings
 ```
 
-Playwright:
+### Open Django Shell
 
 ```bash
-python -m test_files.test_playwright
+python manage.py shell
 ```
-
-Native Gemini tools verification:
-
-```bash
-python manage.py shell -c "exec(open('test_files/verify_native_tools.py', encoding='utf-8').read())"
-```
-
-Agency-specific GitHub verification:
-
-```bash
-python manage.py shell -c "exec(open('test_files/verify_agency_github.py', encoding='utf-8').read())"
-```
-
-Standalone integration tests should be run only against authorized test environments.
-
-Some integration scripts send actual emails or create temporary GitHub branches and pull requests.
 
 ---
 
-## Verified Integration Results
+## Security Features
 
-| Integration | Result |
+Security is a core component of ChangeDesk AI.
+
+| Security Feature | Description |
 |---|---|
-| PostgreSQL connectivity | Passed |
-| Gemini API connectivity | Passed |
-| Native Gemini function calling | Passed |
-| GitHub repository reading | Passed |
-| GitHub branch creation | Passed |
-| GitHub commit creation | Passed |
-| GitHub pull request creation | Passed |
-| Agency GitHub credential isolation | Passed |
-| Gmail SMTP authentication | Passed |
-| Gmail IMAP authentication | Passed |
-| Email threading | Passed |
-| Incoming email synchronization | Passed |
-| Email-based request creation | Passed |
-| Clarification reply processing | Passed |
-| Received acknowledgement emails | Passed |
-| Playwright Chromium screenshots | Passed |
-| AI website identification | Passed |
-| AI change plan generation | Passed |
-| Editor plan approval | Passed |
-| AI stage-only execution | Passed |
-| AI GitHub publishing | Passed |
-| Python syntax verification | Passed |
-| Django system checks | Passed |
-| Automated Django tests | 36 passed |
+| Workspace Isolation | Prevents agencies from accessing each other's data |
+| Role-Based Authorization | Restricts operations according to user permissions |
+| Authentication | Protects application functionality |
+| CSRF Protection | Protects state-changing browser requests |
+| Encrypted Credentials | Protects stored mailbox and GitHub credentials |
+| Environment Configuration | Prevents secrets from being embedded in source code |
+| Repository Restrictions | Limits AI operations to the registered repository |
+| File Scope Enforcement | Prevents unauthorized file modification |
+| Branch Isolation | Keeps AI modifications separate from production |
+| Expected-Head Verification | Protects commit operations against unexpected branch changes |
+| Human Approval | Prevents unauthorized production deployment |
+| Execution Limits | Restricts AI resource consumption |
+| Repair Scope Verification | Prevents unrelated automatic repair modifications |
+| Safe HTML Verification | Rejects unauthorized or unsafe repair content |
+| Signed Previews | Provides expiring preview access |
+| Isolated Preview Origin | Separates website preview content from the agency application |
+| Path Validation | Prevents unsafe file paths and traversal |
+| Notification Deduplication | Prevents repeated notification delivery attempts |
+| Worker Concurrency Protection | Prevents duplicate processing |
+| Rollback Conflict Detection | Protects later unrelated website changes |
+| Audit Logging | Preserves execution and decision history |
+| Safe Failure Handling | Blocks uncertain or inconsistent operations |
+
+GitHub merge operations verify the repository base immediately before merging and inspect the resulting commit afterward.
+
+Uncertain merge outcomes require reconciliation rather than automatic repetition.
 
 ---
 
-## Demonstration Change Requests
+## Change Request Statuses
 
-| Request ID | Agency | Website | Requested Change |
-|---|---|---|---|
-| 1 | Digital Agency A | CarePlus Clinic | Update contact number |
-| 2 | Digital Agency B | Spice Garden Restaurant | Update opening hours |
-| 3 | Digital Agency A | FitZone Gym | Update membership price |
+The application tracks requests throughout their lifecycle.
 
-All three change requests successfully received AI-generated change plans.
+| Status | Description |
+|---|---|
+| Plan Pending | Waiting for an implementation plan |
+| Plan Ready | Draft plan available for Editor review |
+| Approved | Implementation plan authorized |
+| Queued | AI execution reserved for worker processing |
+| AI Building | AI implementation in progress |
+| Checking | Website validation in progress |
+| Needs Human Review | Implementation available for Reviewer inspection |
+| Needs Human | Execution or validation requires human attention |
+| Sent Back | Reviewer has requested corrections |
+| Deploying | Approved changes are undergoing deployment verification |
+| Live | Public website publication has been verified |
+| Rolled Back | Selected deployment has been reversed and verified |
 
 ---
 
-## Demonstration: CarePlus Clinic AI Execution
+## Testing and Verification
 
-### Original Request
+ChangeDesk AI includes automated unit, integration, permission, and regression tests.
 
-Update the CarePlus Clinic contact number on the contact page.
+### Test Coverage
 
-### Approved Change
+| Testing Area | Verification |
+|---|---|
+| Authentication and Permissions | Verified |
+| Workspace Isolation | Verified |
+| Agency Settings | Verified |
+| Credential Encryption | Verified |
+| AI Execution Limits | Verified |
+| Native Tool Restrictions | Verified |
+| Repository Authorization | Verified |
+| Plan Approval and Revision | Verified |
+| Automatic Validation | Verified |
+| Repair Scope and Failure Handling | Verified |
+| Screenshot Evidence | Verified |
+| Preview Authorization | Verified |
+| Reviewer Approval | Verified |
+| Reviewer Send Back | Verified |
+| AI Retry | Verified |
+| Failed-Check Override | Isolated tests |
+| GitHub Merge | Actual and isolated verification |
+| Live Website Verification | Actual verification |
+| Ready Notification | Mocked SMTP verification |
+| Live Notification | Mocked SMTP verification |
+| Individual Rollback | Actual and isolated verification |
+| Worker Execution | Actual and isolated verification |
+| Interrupted-Run Recovery | Isolated tests |
+| Restricted PNG Operations | Isolated binary tests |
+| Frontend Rendering | Django Client and Chromium |
+
+### Regression Test Results
 
 ```text
-Existing number: +91 00000 11111
-Requested number: 9876543210
-Target page: contact.html
-Target file: contact.html
+Total Regression Tests: 121
+Passed: 121
+Failed: 0
 ```
 
-### Stage-Only Execution
+Additional verification includes:
 
-| Metric | Recorded Value |
+- Django application system checks.
+- Isolated preview system checks.
+- PostgreSQL connection verification.
+- Advisory lock verification.
+- Database migration verification.
+- Git whitespace checks.
+- Secret scanning.
+- Browser-based frontend testing.
+
+Actual automatic repair attempts demonstrated security-blocked failure handling and the Needs Human fallback.
+
+Automated tests use isolated data and mock external operations where required to avoid unintended website changes or client email delivery.
+
+---
+
+## Actual Project Demonstration
+
+### CarePlus Clinic — Website Contact Number Update
+
+The application was demonstrated using an actual website change request.
+
+Client requirement:
+
+```text
+Change the existing contact number to 9876543210
+on the CarePlus Clinic contact page.
+```
+
+### Demonstration Workflow
+
+1. A website change request was created.
+2. Gemini generated a structured implementation plan.
+3. The Editor approved the plan.
+4. Gemini modified the authorized website file.
+5. An isolated AI branch and pull request were created.
+6. Automated validation checks were performed.
+7. Before-and-after screenshots were captured.
+8. The Reviewer identified an unrelated modification.
+9. The Reviewer sent the change back with corrective feedback.
+10. The Editor approved a revised implementation plan.
+11. Gemini executed a new authorized attempt.
+12. The corrected implementation modified only the requested phone number.
+13. All four automated validation checks passed.
+14. The Reviewer approved the corrected change.
+15. The approved pull request was merged.
+16. GitHub Pages published the updated website.
+17. The application verified the actual live website content.
+18. The Reviewer initiated an individual rollback.
+19. The rollback was merged and published.
+20. The original website content was restored and verified.
+
+### Actual AI Execution Information
+
+| Field | Value |
 |---|---|
-| Run ID | 1 |
+| Website | CarePlus Clinic |
+| Change Request ID | 1 |
+| Successful Retry Run | 9 |
+| Execution Attempt | 3 |
+| Request Retry Count | 1 |
+| Approved Plan Version | 2 |
 | AI Model | gemini-3.5-flash-lite |
-| AI Rounds | 5 |
-| Tool Calls | 4 |
-| Input Tokens | 19941 |
-| Output Tokens | 2555 |
-| Total Tokens | 22496 |
-| Estimated Cost | $0.012370 |
-| Execution Duration | 98.609 seconds |
-| GitHub Commits | None |
-| Pull Requests | None |
+| Modified File | contact.html |
+| Input Tokens | 22,541 |
+| Output Tokens | 2,535 |
+| Total Tokens | 25,076 |
+| Native Tool Calls | 4 |
+| AI Interaction Rounds | 5 |
+| Estimated AI Cost | $0.013100 |
+| Recorded AI Execution Duration | 60.031 seconds |
+| Validation Result | 4/4 Passed |
+| Deployment Result | Verified Live |
+| Rollback Result | Verified Live |
 
-Actual staged difference:
+The estimated AI cost is calculated from recorded usage and configured pricing and does not necessarily represent actual billing.
+
+### Actual Code Difference
 
 ```diff
 - +91 00000 11111
 + 9876543210
 ```
 
-Stage-only verification passed.
+The corrected implementation preserved the original service icon and unrelated website content.
 
-### GitHub Publishing Execution
+### Deployment Evidence
 
-| Metric | Recorded Value |
+CarePlus Clinic Deployment Pull Request:
+
+https://github.com/Nikhilkumar3065/careplus-clinic/pull/3
+
+Deployment Merge Commit:
+
+```text
+e08586318126e19d16ec526317490b6c944b0258
+```
+
+### Rollback Evidence
+
+CarePlus Clinic Rollback Pull Request:
+
+https://github.com/Nikhilkumar3065/careplus-clinic/pull/4
+
+Rollback Merge Commit:
+
+```text
+fd7c2e01bed36a47d083ecc8315beae082e986e7
+```
+
+### Verified Result
+
+| Stage | Result |
 |---|---|
-| Run ID | 2 |
-| Attempt Number | 2 |
-| AI Model | gemini-3.5-flash-lite |
-| AI Rounds | 5 |
-| Tool Calls | 4 |
-| Input Tokens | 19948 |
-| Output Tokens | 2577 |
-| Thinking Tokens Recorded | 0 |
-| Total Tokens | 22525 |
-| Estimated Cost | $0.012427 |
-| Execution Duration | 137.718 seconds |
-| Modified Files | 1 |
-| Added Lines | 2 |
-| Deleted Lines | 2 |
-| Run Status | Checking |
+| Original Phone Number | +91 00000 11111 |
+| Deployed Phone Number | 9876543210 |
+| Restored Phone Number | +91 00000 11111 |
+| Original Repository Content | Restored |
+| Unrelated Website Content | Preserved |
+| Original Deployment History | Preserved |
+| Rollback History | Preserved |
+| Duplicate Rollback | Blocked |
 
-### Native Tool Execution History
-
-| Tool | Result |
-|---|---|
-| list_files | Success |
-| read_file | Success |
-| write_file | Success |
-| read_file | Success |
-
-### AI Branch
-
-```text
-ai/change-1-attempt-2
-```
-
-### Base Commit
-
-```text
-5b2d3027674fedede042ae6c84b1c1c0853e466f
-```
-
-### Head Commit
-
-```text
-3574aa012e7e8259887a3d077a431bb59aa9476e
-```
-
-### GitHub Pull Request
-
-https://github.com/Nikhilkumar3065/careplus-clinic/pull/2
-
-The requested contact number was successfully modified and committed to the isolated AI branch.
-
-The generated diff also contained an unintended icon modification, demonstrating the importance of automated validation and human review.
-
-The publishing operation verified that the main branch remained unchanged.
-
-No automatic pull request merge was performed.
+The rollback restored the complete pre-deployment Git tree while preserving both the deployment and rollback commits in repository history.
 
 ---
 
-## Development Database Verification
+## Project Benefits
 
-| Record | Verified Count |
-|---|---:|
-| Agency Workspaces | 2 |
-| Client Websites | 3 |
-| Change Requests | 3 |
-| Change Plans | 3 |
-| AI Runs | 2 |
-| Tool Call Logs | 8 |
-| Committed File Records | 1 |
-| Email Threads | 2 |
-| Received Notifications | 2 |
+### For Digital Agencies
 
-These counts represent the demonstrated development database at the time of verification.
+- Centralized website maintenance.
+- Reduced repetitive development work.
+- Structured client request management.
+- Improved team collaboration.
+- Controlled AI-assisted implementation.
+- Transparent approval workflows.
+- Traceable deployment history.
+
+### For Developers and Editors
+
+- AI-generated implementation plans.
+- Restricted repository automation.
+- Reduced manual file inspection.
+- Automated website validation.
+- Execution logs and cost visibility.
+- Feedback-driven AI retries.
+
+### For Reviewers
+
+- Before-and-after visual evidence.
+- Actual code differences.
+- Automated validation results.
+- Controlled approval decisions.
+- Verified production deployment.
+- Individual change rollback.
+
+### For Clients
+
+- Structured website change requests.
+- Improved communication.
+- Preview-based change visibility.
+- Email status notifications.
+- Human-reviewed website modifications.
 
 ---
 
+## Conclusion
 
-## GitHub Repositories
+ChangeDesk AI demonstrates how artificial intelligence can be integrated with real software development tools to automate website maintenance while maintaining security, transparency, and human control.
 
-### Main Application
+By combining Django, PostgreSQL, Gemini native function calling, GitHub automation, Gmail integration, Playwright, and role-based workflows, the platform provides a structured approach to managing website changes across multiple digital agencies.
+
+The application supports the complete operational workflow of receiving requests, preparing plans, executing authorized modifications, validating website changes, reviewing implementation evidence, deploying approved updates, and reversing individual changes.
+
+---
+
+## Main Project Repository
 
 https://github.com/Nikhilkumar3065/changedesk-ai
 
-### Client Websites
+---
 
-- CarePlus Clinic:
-  https://github.com/Nikhilkumar3065/careplus-clinic
 
-- FitZone Gym:
-  https://github.com/Nikhilkumar3065/fitzone-gym
 
-- Spice Garden Restaurant:
-  https://github.com/Nikhilkumar3065/spice-garden-restaurant
+## Project Name
 
+**ChangeDesk AI**
+
+AI-Powered Website Maintenance and Change Management Platform
+
+---
+
+Developed using Python, Django, PostgreSQL, Google Gemini, GitHub APIs, Gmail, and Playwright.

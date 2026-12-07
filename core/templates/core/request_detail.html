@@ -351,14 +351,58 @@
 
     <p>
 
-        <span class="status-label status-{{ change_request.status }}">
+        <span class="status-label status-{% if change_request.status == 'live' and not verified_live %}needs_human{% else %}{{ change_request.status }}{% endif %}">
 
-            {{ change_request.get_status_display }}
+            {% if change_request.status == "live" and not verified_live %}
+                Live status unverified
+            {% else %}
+                {{ change_request.get_status_display }}
+            {% endif %}
 
         </span>
 
     </p>
 
+
+    {% if can_run_ai %}
+        <form method="post" action="{% url 'queue_ai' change_request.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn">Run AI</button>
+        </form>
+    {% endif %}
+    {% if latest_run %}
+        {% if latest_run.status == "pending" %}<p>AI execution queued.</p>
+        {% elif latest_run.status == "running" %}<p>AI execution in progress.</p>
+        {% elif latest_run.status == "checking" %}<p>Validation and automatic repair in progress.</p>
+        {% endif %}
+        {% if latest_run.status == "pending" or latest_run.status == "running" or latest_run.status == "checking" %}
+            <p><a href="{% url 'request_detail' change_request.pk %}">Refresh status</a></p>
+        {% endif %}
+        {% if latest_run.error_message %}<p>{{ latest_run.error_message }}</p>{% endif %}
+        <p><a href="{% url 'run_log' change_request.pk %}?run={{ latest_run.pk }}">Open latest Run Log</a>
+        {% if latest_run.pull_request_number %}
+            · <a href="{% url 'validation_detail' latest_run.pk %}">Open validation evidence</a>
+        {% endif %}
+        </p>
+    {% endif %}
+
+    {% if live_notification %}
+        <p><strong>Approved and live email</strong> {{ live_notification.label }}
+            {% if live_notification.sent_at %} · {{ live_notification.sent_at|date:"d M Y, H:i T" }}{% endif %}
+        </p>
+        {% if live_notification.reason %}<p>{{ live_notification.reason }}</p>{% endif %}
+        {% if live_notification.url %}<p><a href="{{ live_notification.url }}">Open verified live website</a></p>{% endif %}
+    {% endif %}
+
+    {% if ready_notification %}
+        <p><strong>Ready-for-review email</strong> {{ ready_notification.label }}
+            {% if ready_notification.sent_at %} · {{ ready_notification.sent_at|date:"d M Y, H:i T" }}{% endif %}
+        </p>
+        {% if ready_notification.reason %}<p>{{ ready_notification.reason }}</p>{% endif %}
+        <p>Client preview · {{ ready_notification.preview }}
+            {% if ready_notification.expires_at %} · {{ ready_notification.expires_at|date:"d M Y, H:i T" }}{% endif %}
+        </p>
+    {% endif %}
 
     <div class="detail-grid">
 
@@ -601,21 +645,27 @@
 
             <div class="detail-item">
 
-                <span>Live Website</span>
+                <span>{% if verified_live %}Verified Live Website{% else %}Registered Website{% endif %}</span>
 
                 <strong>
 
-                    <a href="{{ change_request.site.live_url }}"
+                    <a href="{% if verified_live %}{{ deployment.live_url }}{% else %}{{ change_request.site.live_url }}{% endif %}"
                        target="_blank"
                        rel="noopener noreferrer"
                        style="color: #2563eb;">
 
-                        Open Live Website
+                        {% if verified_live %}Open Verified Live Website{% else %}Open Registered Website{% endif %}
 
                     </a>
 
                 </strong>
 
+                {% if verified_live %}
+                    <p>Verified on {{ deployment.deployed_at|date:"M j, Y, H:i T" }}</p>
+                {% elif deployment.status == "deploying" %}
+                    <p>Publication and public content verification pending.</p>
+                {% endif %}
+                {% if deployment.error_message %}<p>{{ deployment.error_message }}</p>{% endif %}
             </div>
 
         </div>
@@ -628,6 +678,63 @@
 <!-- ====================================== -->
 <!-- AI Generated Change Plan -->
 <!-- ====================================== -->
+
+{% if deployment.status == "live" %}
+<section class="dashboard-card" id="rollback-history">
+    <h2>Individual Change Rollback</h2>
+    <p>Original deployment #{{ deployment.pk }} · {{ deployment.deployed_at|date:"M j, Y, H:i T" }}</p>
+    <p>{{ deployment.ai_run.change_plan.summary }}</p>
+    <p>Original deployed commit <code>{{ deployment.deployed_commit_sha }}</code></p>
+    {% if can_rollback %}
+        <form method="post" action="{% url 'rollback_deployment' deployment.pk %}">
+            {% csrf_token %}
+            <p>This reverses the selected change on current main. Conflicting later edits stop the rollback.</p>
+            <p><label for="rollback-reason">Rollback reason</label></p>
+            <textarea id="rollback-reason" name="reason" required maxlength="4000" rows="3"></textarea>
+            <p>
+                <label>
+                    <input type="checkbox" name="confirm_rollback" value="yes" required>
+                    I authorize publishing this individual rollback.
+                </label>
+            </p>
+            <button type="submit" class="btn">Rollback Change</button>
+        </form>
+    {% elif rollback_ineligible %}
+        <p>{{ rollback_ineligible }}</p>
+    {% endif %}
+    {% if rollback_preflight %}<p>Last preparation issue · {{ rollback_preflight.result_summary }}</p>{% endif %}
+    {% for entry in rollback_history %}
+        <article>
+            <h3>Rollback #{{ entry.operation.pk }} · {{ entry.operation.get_status_display }}</h3>
+            <p>Authorized by {{ entry.operation.approved_by.username }} · {{ entry.operation.created_at|date:"M j, Y, H:i T" }}</p>
+            {% if entry.reason %}<p>{{ entry.reason }}</p>{% endif %}
+            {% if entry.operation.deployed_commit_sha %}
+                <p>Rollback commit <code>{{ entry.operation.deployed_commit_sha }}</code></p>
+            {% endif %}
+            {% if entry.findings %}
+                <p>Rollback HTML check findings</p>
+                <ul>
+                    {% for finding in entry.findings %}
+                        <li>{{ finding.page }} · {{ finding.check }} · {{ finding.before }} → {{ finding.status }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% if entry.operation.error_message %}<p>{{ entry.operation.error_message }}</p>{% endif %}
+            {% if entry.operation.status == "live" %}
+                <p>Rollback verified live · {{ entry.operation.deployed_at|date:"M j, Y, H:i T" }}</p>
+            {% elif entry.operation.status == "deploying" %}
+                <p>Rollback merged. Live verification pending.</p>
+                {% if entry.can_verify %}
+                    <form method="post" action="{% url 'verify_deployment' entry.operation.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn">Check Live Deployment</button>
+                    </form>
+                {% endif %}
+            {% endif %}
+        </article>
+    {% endfor %}
+</section>
+{% endif %}
 
 <div class="dashboard-card">
 
@@ -829,7 +936,7 @@
 
                 <p>
 
-                    The AI-generated change plan is ready
+                    The change plan is ready
                     for review.
 
                 </p>
@@ -848,6 +955,19 @@
             <!-- Editor Only Actions -->
 
             {% if membership.role == 'editor' %}
+
+                {% if can_edit_draft %}
+                    <form method="post" action="{% url 'plan_action' change_request.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="plan_id" value="{{ latest_plan.pk }}">
+                        <label for="draft-planned-changes">Edit planned changes</label>
+                        <p>Enter one instruction per line. Save the draft before approving it.</p>
+                        <textarea id="draft-planned-changes" name="planned_changes" rows="6" cols="70" required>{{ draft_planned_changes }}</textarea>
+                        <button type="submit" name="action" value="save_changes" class="btn regenerate-btn">
+                            Save Draft Changes
+                        </button>
+                    </form>
+                {% endif %}
 
                 <form method="POST"
                       action="{% url 'plan_action' change_request.pk %}"
@@ -968,6 +1088,24 @@
                     modified or replaced.
 
                 </p>
+
+                {% if can_revise_approved_plan %}
+                    <form method="post" action="{% url 'plan_action' change_request.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="plan_id" value="{{ latest_plan.id }}">
+                        <button type="submit" name="action" value="revise" class="btn regenerate-btn">
+                            Revise Plan
+                        </button>
+                    </form>
+                {% elif can_revise_sent_back_plan %}
+                    <form method="post" action="{% url 'plan_action' change_request.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="plan_id" value="{{ latest_plan.id }}">
+                        <button type="submit" name="action" value="revise" class="btn regenerate-btn">
+                            Revise plan from Reviewer feedback
+                        </button>
+                    </form>
+                {% endif %}
 
             </div>
 

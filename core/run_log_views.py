@@ -3,6 +3,7 @@ from django.http import Http404
 from django.views.decorators.http import require_http_methods
 
 from .permissions import permission_required
+from .services.notification_service import live_notification_status
 
 from .models import (
     ChangeRequest,
@@ -113,6 +114,7 @@ def run_log(request, request_id):
             "run_history": run_history,
 
             "tool_calls": tool_calls,
+            "live_notification": live_notification_status(change_request, run) if run else None,
 
             "file_changes": file_changes,
 
