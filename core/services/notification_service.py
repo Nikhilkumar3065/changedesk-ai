@@ -70,10 +70,34 @@ READY_REASONS = {
 }
 
 
+PREVIEW_FAILURE_DETAILS = {
+    "github_authorization": "GitHub authorization or commit verification failed.",
+    "github_snapshot": "GitHub verification or snapshot preparation failed.",
+    "credential": "The GitHub credential could not be used.",
+    "local_io": "Temporary preview file processing failed.",
+    "invalid_preview": "The preview input was invalid.",
+    "preview_commit": "The generated preview commit did not match the reviewed commit.",
+    "preview_origin": "The generated preview URL did not use the configured client origin.",
+    "storage_configuration": "Private preview storage configuration was invalid.",
+    "storage_http": "Private preview storage rejected the request.",
+    "storage_size_limit": "A private preview asset exceeded the storage size limit.",
+    "storage_timeout": "The private preview storage request timed out.",
+    "storage_transport": "The private preview storage connection failed.",
+    "storage_request": "Private preview storage was unavailable.",
+}
+
+
 class ReadyNotificationError(NotificationError):
-    def __init__(self, code):
+    def __init__(self, code, *, preview_failure=None, http_status=None):
         self.code = code
-        super().__init__(READY_REASONS[code])
+        self.preview_failure = preview_failure if preview_failure in PREVIEW_FAILURE_DETAILS else None
+        self.http_status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
+        message = READY_REASONS[code]
+        if self.preview_failure:
+            message += " " + PREVIEW_FAILURE_DETAILS[self.preview_failure]
+        if self.http_status:
+            message += f" HTTP {self.http_status}."
+        super().__init__(message)
 
 
 LIVE_REASONS = {
@@ -336,10 +360,14 @@ def check_ready_evidence(run):
         raise ReadyNotificationError("not_review_ready") from None
 
 
-def ready_audit(run, code, *, outgoing=None, expires_at=None):
+def ready_audit(run, code, *, outgoing=None, expires_at=None, error=None):
     arguments = {"head_commit_sha": run.head_commit_sha}
     if expires_at:
         arguments["preview_expires_at"] = expires_at.isoformat()
+    if error and error.preview_failure:
+        arguments["preview_failure"] = error.preview_failure
+        if error.http_status:
+            arguments["preview_http_status"] = error.http_status
     record_notification_audit(run, READY_NOTIFICATION, READY_REASONS, code, arguments, outgoing)
 
 
@@ -355,8 +383,9 @@ def record_notification_audit(run, tool_name, reasons, code, arguments, outgoing
 
 
 def send_ready_notification(workspace_id, run_id):
-    from core.services.github_service import GitHubServiceError
+    from core.services.github_service import GitHubSecurityError, GitHubServiceError
     from core.services.preview_storage import create_preview_bundle
+    from core.services.storage_service import StorageError
 
     # This entry point runs from the notification command after validation commits.
     if not transaction.get_autocommit():
@@ -382,12 +411,24 @@ def send_ready_notification(workspace_id, run_id):
         origin = client_preview_origin()
         try:
             preview = create_preview_bundle(workspace_id, run_id)
-        except (GitHubServiceError, CredentialEncryptionError, OSError, ValueError):
-            raise ReadyNotificationError("preview_failed") from None
-        if preview["head_commit_sha"] != context["head_commit_sha"] or not preview["after_url"].startswith(
-            f"{origin}/p/",
-        ):
-            raise ReadyNotificationError("preview_failed")
+        except StorageError as error:
+            raise ReadyNotificationError(
+                "preview_failed", preview_failure=error.reason, http_status=error.http_status,
+            ) from None
+        except GitHubSecurityError:
+            raise ReadyNotificationError("preview_failed", preview_failure="github_authorization") from None
+        except GitHubServiceError:
+            raise ReadyNotificationError("preview_failed", preview_failure="github_snapshot") from None
+        except CredentialEncryptionError:
+            raise ReadyNotificationError("preview_failed", preview_failure="credential") from None
+        except OSError:
+            raise ReadyNotificationError("preview_failed", preview_failure="local_io") from None
+        except ValueError:
+            raise ReadyNotificationError("preview_failed", preview_failure="invalid_preview") from None
+        if preview["head_commit_sha"] != context["head_commit_sha"]:
+            raise ReadyNotificationError("preview_failed", preview_failure="preview_commit")
+        if not preview["after_url"].startswith(f"{origin}/p/"):
+            raise ReadyNotificationError("preview_failed", preview_failure="preview_origin")
         expires_at = timezone.now() + timedelta(seconds=preview["expires_in"])
         introduction = (
             "Hi,\n\nYour requested website change is ready for review.\n\n"
@@ -423,7 +464,7 @@ def send_ready_notification(workspace_id, run_id):
             ready_audit(run, "pending", outgoing=outgoing, expires_at=expires_at)
 
     except ReadyNotificationError as error:
-        ready_audit(run, error.code)
+        ready_audit(run, error.code, error=error)
         raise
 
     outcome = deliver_thread_message(

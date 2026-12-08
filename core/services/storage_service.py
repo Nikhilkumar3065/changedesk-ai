@@ -12,6 +12,11 @@ from django.views.decorators.debug import sensitive_variables
 class StorageError(OSError):
     """Storage failed without exposing upstream response or request details."""
 
+    def __init__(self, message, *, reason="storage_request", http_status=None):
+        super().__init__(message)
+        self.reason = reason
+        self.http_status = http_status
+
 
 @sensitive_variables("secret", "headers", "kwargs", "response")
 def _request(method, category, key, *, max_bytes=None, **kwargs):
@@ -30,7 +35,7 @@ def _request(method, category, key, *, max_bytes=None, **kwargs):
             or not re.fullmatch(r"[A-Za-z0-9_-]+", bucket)
             or not secret
         ):
-            raise StorageError("Private storage is unavailable.")
+            raise StorageError("Private storage is unavailable.", reason="storage_configuration")
 
         endpoint = "object/authenticated" if method == "GET" else "object"
         url = f"{origin.geturl()}/storage/v1/{endpoint}/{bucket}/{quote(key, safe='/')}"
@@ -40,17 +45,24 @@ def _request(method, category, key, *, max_bytes=None, **kwargs):
             allow_redirects=False, stream=True, **kwargs,
         ) as response:
             if not 200 <= response.status_code < 300:
-                raise StorageError("Private storage request failed.")
+                raise StorageError(
+                    "Private storage request failed.", reason="storage_http",
+                    http_status=response.status_code,
+                )
             if method == "GET":
                 data = BytesIO()
                 for chunk in response.iter_content(chunk_size=64 * 1024):
                     if data.tell() + len(chunk) > max_bytes:
-                        raise StorageError("Private storage object exceeds its size limit.")
+                        raise StorageError("Private storage object exceeds its size limit.", reason="storage_size_limit")
                     data.write(chunk)
                 data.seek(0)
                 return data
-    except (requests.RequestException, ValueError):
-        raise StorageError("Private storage request failed.") from None
+    except requests.Timeout:
+        raise StorageError("Private storage request failed.", reason="storage_timeout") from None
+    except requests.RequestException:
+        raise StorageError("Private storage request failed.", reason="storage_transport") from None
+    except ValueError:
+        raise StorageError("Private storage request failed.", reason="storage_configuration") from None
 
 
 def upload_object(category, key, source, content_type):

@@ -4,7 +4,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
 from django.core import signing
@@ -306,6 +306,45 @@ class ReadyNotificationTests(NotificationFixture, TransactionTestCase):
             "head_commit_sha": "c" * 40, "after_url": "https://preview.example.com/p/unused/after/membership.html",
         }):
             self.assert_blocked("preview_failed")
+
+    @override_settings(
+        CHANGEDESK_STORAGE_BACKEND="supabase",
+        SUPABASE_URL="https://storage.example.com",
+        SUPABASE_PREVIEWS_BUCKET="changedesk-previews",
+        SUPABASE_SECRET_KEY="mock-storage-secret",
+    )
+    def test_ready_command_reports_storage_failure_and_can_prepare_on_next_attempt(self):
+        def response(status):
+            mock = MagicMock()
+            mock.__enter__.return_value = mock
+            mock.status_code = status
+            mock.text = "private upstream error"
+            return mock
+
+        with patch("core.services.storage_service.requests.request") as storage:
+            storage.side_effect = [response(503), response(200), response(200)]
+            with self.assertRaisesMessage(
+                CommandError, "Private preview storage rejected the request. HTTP 503.",
+            ) as raised:
+                call_command("notify_received", ready=True, workspace_id=self.workspace.pk, run_id=self.ai_run.pk)
+            audit = self.ai_run.tool_calls.filter(tool_name=READY_NOTIFICATION).latest("id")
+            self.assertEqual(audit.arguments["reason_code"], "preview_failed")
+            self.assertEqual(audit.arguments["preview_failure"], "storage_http")
+            self.assertEqual(audit.arguments["preview_http_status"], 503)
+            self.assertNotIn("private upstream error", str(raised.exception) + str(audit.arguments))
+            self.assertNotIn("mock-storage-secret", str(raised.exception) + str(audit.arguments))
+            self.smtp_factory.assert_not_called()
+            self.assertFalse(self.ready_messages().exists())
+
+            call_command(
+                "notify_received", ready=True, workspace_id=self.workspace.pk,
+                run_id=self.ai_run.pk, stdout=StringIO(),
+            )
+
+        self.assertEqual([call.args[0] for call in storage.call_args_list], ["POST", "POST", "POST"])
+        self.smtp.send_message.assert_called_once()
+        self.assertIn("https://preview.example.com/p/", self.smtp.send_message.call_args.args[0].get_content())
+        self.assertEqual(self.ready_messages().get().delivery_status, "sent")
 
     def test_smtp_rejection_is_failed_and_records_only_safe_information(self):
         self.smtp.send_message.side_effect = smtplib.SMTPDataError(550, b"private error payload")
