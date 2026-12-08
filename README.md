@@ -2800,8 +2800,7 @@ ChangeDesk AI requires a hosting environment capable of supporting:
 - GitHub API connectivity.
 - Gmail SMTP and IMAP connectivity.
 - Playwright Chromium and its operating system dependencies.
-- Persistent screenshot storage.
-- Shared or persistent preview storage.
+- Private Supabase buckets or persistent filesystem storage for screenshots and previews.
 - A separate client-accessible HTTPS preview origin.
 
 ### Production Settings
@@ -2817,7 +2816,227 @@ These domain values are examples and must be replaced with the actual hosting co
 
 The application and preview origins must be isolated appropriately to protect authenticated sessions from untrusted website content.
 
-Production environment configuration must also include the authorized PostgreSQL, Gemini and credential encryption settings.
+#### Private Supabase Storage
+
+Local development defaults to `CHANGEDESK_STORAGE_BACKEND=local`. Screenshots
+are stored under `screenshots/` and preview bundles under `.preview_cache/` or
+the directory set by `PREVIEW_CACHE_ROOT`.
+
+Set these variables on the production Django web app and workflow worker.
+The isolated preview service uses the smaller set listed in Step 6.9.
+
+| Variable | Production value |
+|---|---|
+| `CHANGEDESK_STORAGE_BACKEND` | `supabase` |
+| `SUPABASE_URL` | HTTPS Supabase project origin |
+| `SUPABASE_SECRET_KEY` | Project secret key from the server-side secret store |
+| `SUPABASE_SCREENSHOTS_BUCKET` | `changedesk-screenshots` |
+| `SUPABASE_PREVIEWS_BUCKET` | `changedesk-previews` |
+
+Keep both buckets private. The backend uses HTTPS and sends the key in the
+`apikey` header. New screenshot objects are scoped by workspace, run, and
+commit. Django checks permissions and workspace ownership before serving the
+image and verifies the PNG signature. Review checks hash the bytes again and
+block approval when evidence is missing, invalid, or has changed since review.
+
+Preview objects are scoped by workspace, run, bundle, and before/after version.
+The isolated preview service checks each signed URL and its one-hour expiration
+before retrieving any asset. The web app, worker, and preview service need the
+same Django signing secret, storage configuration, and `PREVIEW_ORIGIN`. Keep
+authenticated application cookies scoped to the application host. Playwright
+uses temporary directories for snapshot processing and screenshot capture.
+
+Preview link expiry ends access through ChangeDesk. For a retention sweep,
+pause preview generation and let in-flight builds finish first. List bundle
+prefixes in the preview bucket and dry-run the list using the newest object
+timestamp in each bundle. Allow a full token lifetime plus a grace interval
+after that timestamp before selecting a bundle. Keep the inventory for audit
+and delete only the exact reviewed preview keys. Apply no age-based deletion to
+the screenshot bucket. Test representative bundles in staging to confirm that
+upload sizes and total request time fit the hosting and bucket limits. Failed
+writes trigger best-effort cleanup of confirmed uploads. An interrupted
+operation or ambiguous timeout can leave orphan objects for reconciliation.
+
+#### Preserving and transferring existing artifacts
+
+Enabling Supabase leaves existing screenshot records and preview files in place.
+A validated legacy screenshot path still reads from disk when available. If the
+local file is absent in Supabase mode, ChangeDesk reads the exact corresponding
+private object using the path after `screenshots/`. The same scope and PNG
+checks apply. Keep the original `Screenshot.storage_path` unchanged because
+review and deployment evidence hashes include it. Copies at that exact object
+key let Vercel serve existing evidence without a database reference migration.
+
+Before cutover, inventory current-commit screenshot references and confirm that
+each has a byte-for-byte verified object at its deterministic key. For future
+transfers, back up the references and local files. Validate workspace, run and
+commit scope, PNG integrity, and any available recorded approval hash. Verify an
+existing object before treating it as transferred. If it is missing, upload with
+overwriting disabled and read it back to compare the byte count and SHA-256.
+Stop on mismatches. Keep the local originals and leave superseded captures in
+their historical scope. Existing preview links keep working until expiration if
+the legacy preview cache is still readable and the signing secret and origin
+stay the same. Retain archived previews locally and generate fresh links for
+users who need a new preview.
+
+#### Step 6.9 ? Isolated HTTPS preview project
+
+After the reviewed revision is available on GitHub, open the Vercel team
+dashboard and select **Add New > Project**. Import the same repository as the
+main application. Set the project name to `changedesk-preview`, use the Django
+framework and the same directory containing `manage.py` as the main project
+(the repository root), and leave the default Django build settings. Use the
+project's **Settings > Domains** to confirm the assigned HTTPS hostname.
+`https://changedesk-preview.vercel.app` is the proposed origin. Use the
+assigned production domain consistently, including for smoke tests. The
+settings intentionally accept only that exact host.
+
+Under **Settings > Environment Variables**, set these values for **Production**
+and enable Vercel's automatic exposure of system variables.
+
+| Preview variable | Value |
+|---|---|
+| `DJANGO_SETTINGS_MODULE` | `config.preview_settings` |
+| `DJANGO_SECRET_KEY` | Same secret as the main app and worker |
+| `PREVIEW_ORIGIN` | Confirmed HTTPS preview origin |
+| `CHANGEDESK_STORAGE_BACKEND` | `supabase` |
+| `SUPABASE_URL` | Supabase project origin |
+| `SUPABASE_SECRET_KEY` | Server-side secret for private Storage |
+| `SUPABASE_PREVIEWS_BUCKET` | `changedesk-previews` |
+
+Store keys as **Secret** values. The isolated settings use a dummy database
+backend and derive the exact allowed host from `PREVIEW_ORIGIN`. Database,
+screenshot bucket, encryption, Gemini, GitHub and mailbox credentials are
+unnecessary on this project. In **Settings > Deployment Protection**, confirm
+that clients without Vercel accounts can reach the designated production
+preview domain while other deployment URLs retain their usual protection.
+ChangeDesk's signed URLs authorize individual bundles. Use project-specific
+variables to avoid inheriting unrelated team secrets.
+
+After manually deploying the reviewed revision, confirm HTTPS does not loop
+and that unsigned requests to `/`, `/login/`, `/admin/`, `/settings/`,
+and an agency route such as `/requests/` return 404. A valid signed URL should
+serve HTML and its same-bundle assets. A tampered or expired token should return
+404. Check that browser requests stay on the preview origin and that the
+responses include CSP sandboxing and private, no-store caching. Keep signed
+URLs and their tokens out of shared screenshots and diagnostic output.
+
+#### Step 6.10 ? Storage cutover and rollback
+
+The read-only inventory recheck found 21 production screenshot records and
+no additions, removals, or changes since transfer. All 20 current-commit files
+were verified from Supabase with local files absent. Screenshot 16 is the
+pre-repair capture for run 13. It remains on disk with its historical record,
+and is outside current-commit review evidence. Screenshot 17 is its verified
+replacement. Keep existing record paths and approval audits.
+
+1. Record the known-good web revision and worker configuration. Confirm the
+   preview production origin, the shared signing secret and the same plan for
+   all processes. Recheck screenshot references if another worker has run.
+2. Deploy and smoke-test the preview project first. On the main Vercel project,
+   set all five storage variables in the table above for **Production** and
+   set the confirmed `PREVIEW_ORIGIN`. Keep existing DB and encryption
+   settings and `DJANGO_SECRET_KEY`. Set `DJANGO_DEBUG=False`,
+   `DJANGO_ALLOWED_HOSTS=changedesk-ai.vercel.app` and
+   `DJANGO_CSRF_TRUSTED_ORIGINS=https://changedesk-ai.vercel.app`. Ensure
+   Vercel exposes its system variables. Environment changes require a new
+   deployment of the updated revision.
+3. With the worker paused, deploy the web revision and sign in as a reviewer.
+   Open an existing validation comparison, load both PNGs, and use a session
+   from a different agency to request the same screenshot URL. Expect 404
+   from the other agency. Generate a signed preview for an authorized test
+   run. Verify it in a fresh browser, tamper with a copy of the token, then
+   check the original again after its one-hour lifetime. Successful
+   cross-service token verification confirms signing compatibility without
+   comparing or sharing raw credentials in logs. Check the browser network
+   inspector and sanitized errors for credential exposure.
+4. Start one worker on the same revision and configuration only after those
+   checks pass. New worker-written evidence will be Supabase-only.
+
+If verification fails, pause the worker and preserve the buckets and database
+references. In the Vercel project's **Overview > Production Deployment**, use
+**Instant Rollback** to the recorded compatible revision when available, then
+verify reviewer access. A revision that lacks Supabase support can lose access
+to remote-only evidence. Once such evidence exists, prefer redeploying a known
+good Supabase-compatible revision with the same storage variables. Restore a
+compatible preview revision if required and keep its origin and signing key
+available for still-valid links.
+
+#### Step 6.11 ? Background worker
+
+Use Python 3.12, matching `.python-version`, on a persistent Linux host.
+Install `requirements.txt` in a virtual environment and run
+`python -m playwright install --with-deps chromium`. Install OS dependencies
+with the host's package manager privileges and install Chromium where the
+unprivileged runtime user can read it. Verify sandboxed Chromium starts as that
+user. Provide a writable system temp directory with space for both snapshots
+and browser processing. Keep durable state in PostgreSQL and Supabase Storage.
+
+Use `DJANGO_SETTINGS_MODULE=config.settings`, `DJANGO_DEBUG=False`, the
+shared `DJANGO_SECRET_KEY` and `PREVIEW_ORIGIN`, and all five storage
+variables. Configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`,
+`DB_PASSWORD`, and `DB_SSLMODE=require` using the Supabase direct connection
+or session pooler. Use the session pooler when the host needs IPv4. Avoid
+transaction-mode pooling because the worker holds a session-level
+PostgreSQL advisory lock. The command only checks that the database vendor is
+PostgreSQL, so confirm the selected connection mode in the provider dashboard.
+Supply `CREDENTIAL_ENCRYPTION_KEY` for the existing encrypted
+workspace mailbox and GitHub credentials. Supply `GEMINI_API_KEY` and keep
+`GEMINI_MODEL` set to the validated native function-calling model. The worker
+needs outbound TLS to Gmail SMTP on 465 and IMAP on 993, plus HTTPS to GitHub,
+Gemini, and Supabase Storage. The mailbox credentials come from the database.
+
+Run the existing command under a supervisor such as systemd, using the
+virtualenv Python directly. Configure a single instance, delayed automatic
+restart, SIGTERM delivery and a shutdown timeout sized to the longest active
+operation. With systemd, use `Restart=always`, `RestartSec=15`,
+`KillMode=mixed`, and a `TimeoutStopSec` verified against staging. The worker stops taking new work after a signal, releases its
+advisory lock, and closes the database session. The advisory lock and row-level
+claims prevent overlapping workers from processing the same queued work.
+Startup recovery flags interrupted execution or repair for inspection. Host
+restarts still require monitoring of interrupted work before manual retries.
+A Dockerfile is unnecessary for a Linux VM deployment.
+
+- **Existing Linux host or eligible OCI Always Free VM**. Prefer an existing
+  persistent machine with the required outbound ports. OCI documents Always
+  Free compute, but capacity and idle reclamation apply. Verify Gmail port
+  access, architecture, and the browser sandbox before choosing a VM.
+  [OCI Always Free compute](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+- **Vercel Daemons**. Public beta supports a continuously running Linux amd64
+  container and platform restarts. A Dockerfile is required if choosing this
+  host. Hobby's 420 GB-hour monthly memory quota covers roughly 17.5 days at
+  the minimum 1 GiB, so it cannot sustain a month of continuous polling.
+  Verify SMTP 465, IMAP 993, PostgreSQL session connectivity, and the browser
+  sandbox before using this option. [Vercel Daemons limits](https://vercel.com/docs/daemons/limits)
+- **Render or Railway**. Render offers no free background-worker compute and
+  its free web services block Gmail SMTP 465. Railway requires Pro for SMTP.
+  Verify all network prerequisites if a paid option is later authorized.
+  [Render free service limits](https://render.com/docs/free)
+  [Railway outbound networking](https://docs.railway.com/networking/outbound-networking)
+
+For a temporary supervised demo, the local worker shares the web app's
+database and private buckets through environment variables. It does not
+connect through the Vercel HTTP URL. Use the matching revision, Python 3.12,
+Chromium and the runtime settings above, injected into the process without
+editing the production environment or the local `.env`. For a read-only demo,
+show the existing production evidence in the browser and leave the worker
+stopped. To demonstrate processing, use a staging database and an authorized
+demo repository, with a single deliberately queued request. Run the scoped
+command once and exit.
+
+```text
+python manage.py workflow_worker --once --workspace-id <workspace-id> --request-id <request-id>
+```
+
+This mode skips inbox polling, notification dispatch and health scheduling.
+It can still call Gemini, publish GitHub changes, update the selected database
+and upload screenshots. Use it only when those effects are separately
+authorized. A supervised local run stops when the machine or session stops.
+Production uses an independently supervised host with the continuous command.
+
+```text
+python manage.py workflow_worker --interval 15 --inbox-interval 60
+```
 
 ### Deployment Procedure
 

@@ -1,4 +1,4 @@
-import mimetypes
+from pathlib import PurePosixPath
 
 from django.conf import settings
 from django.core import signing
@@ -29,7 +29,8 @@ from core.services.validation_context import preview_run_allowed
 
 from core.services.preview_storage import (
     create_preview_bundle,
-    resolve_preview_file,
+    open_preview_asset,
+    preview_content_type,
 )
 
 from core.services.github_service import (
@@ -114,7 +115,7 @@ def serve_preview_asset(
 
     try:
 
-        file_path = resolve_preview_file(
+        preview_file = open_preview_asset(
             token,
             version,
             asset,
@@ -130,29 +131,9 @@ def serve_preview_asset(
             "Preview unavailable or expired."
         )
 
-    content_type = {
-        ".html": "text/html; charset=utf-8",
-        ".htm": "text/html; charset=utf-8",
-        ".css": "text/css; charset=utf-8",
-        ".js": "application/javascript",
-        ".mjs": "application/javascript",
-        ".svg": "image/svg+xml",
-    }.get(
-        file_path.suffix.lower()
-    )
-
-    if not content_type:
-
-        content_type = (
-            mimetypes.guess_type(
-                str(file_path)
-            )[0]
-            or "application/octet-stream"
-        )
-
     response = FileResponse(
-        file_path.open("rb"),
-        content_type=content_type,
+        preview_file,
+        content_type=preview_content_type(asset),
     )
 
     # Restrict resource loading to this snapshot.
@@ -190,7 +171,7 @@ def serve_preview_asset(
         "noindex, nofollow"
     )
 
-    if file_path.suffix.lower() not in {
+    if PurePosixPath(asset).suffix.lower() not in {
         ".html", ".htm", ".svg"
     }:
         response["Access-Control-Allow-Origin"] = "*"

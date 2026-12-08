@@ -18,6 +18,17 @@ VERCEL_PRODUCTION = (
 
 load_dotenv(BASE_DIR / ".env")
 
+from .artifact_settings import (
+    CHANGEDESK_STORAGE_BACKEND,
+    PREVIEW_CACHE_ROOT,
+    PREVIEW_ORIGIN,
+    PREVIEW_TTL_SECONDS,
+    SUPABASE_PREVIEWS_BUCKET,
+    SUPABASE_SCREENSHOTS_BUCKET,
+    SUPABASE_SECRET_KEY,
+    SUPABASE_URL,
+)
+
 
 # ==========================================
 # Security Configuration
@@ -300,20 +311,3 @@ DEMO_SITE_REPOSITORIES = {
         "spice-garden-restaurant",
     ],
 }
-# ==========================================
-# Website Preview Configuration
-# ==========================================
-
-PREVIEW_ORIGIN = os.getenv(
-    "PREVIEW_ORIGIN",
-    "http://localhost:8001"
-).rstrip("/")
-
-PREVIEW_CACHE_ROOT = Path(
-    os.getenv(
-        "PREVIEW_CACHE_ROOT",
-        str(BASE_DIR / ".preview_cache")
-    )
-)
-
-PREVIEW_TTL_SECONDS = 3600

@@ -1,5 +1,6 @@
 import shutil
 import mimetypes
+import re
 import uuid
 
 from pathlib import Path
@@ -12,6 +13,11 @@ from django.db import transaction
 from playwright.sync_api import sync_playwright
 
 from core.models import AIRun, Screenshot
+from core.services.storage_service import (
+    discard_objects,
+    download_object,
+    upload_object,
+)
 
 from core.services.preview_service import (
     create_website_snapshots,
@@ -44,19 +50,66 @@ SNAPSHOT_ORIGIN = "https://changedesk-snapshot.invalid"
 # Private screenshot storage
 # ==========================================
 
-def get_screenshot_root():
+REMOTE_PREFIX = "supabase:"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+MAX_SCREENSHOT_BYTES = 32 * 1024 * 1024
 
-    root = (
-        Path(settings.BASE_DIR)
-        / "screenshots"
-    ).resolve()
 
-    root.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
+def screenshot_directory(workspace_id, run_id, commit_sha):
+    return f"workspace-{workspace_id}/run-{run_id}/{commit_sha}"
 
-    return root
+
+def open_screenshot(screenshot):
+    run = screenshot.ai_run
+    commit = {
+        "before": run.base_commit_sha,
+        "after": run.head_commit_sha,
+    }.get(screenshot.screenshot_type)
+    if (
+        screenshot.workspace_id != run.workspace_id
+        or not commit or not re.fullmatch(r"[a-f0-9]{40}", commit)
+        or screenshot.commit_sha != commit
+    ):
+        raise GitHubServiceError("Invalid screenshot context.")
+
+    directory = screenshot_directory(screenshot.workspace_id, run.pk, commit)
+    remote = screenshot.storage_path.startswith(REMOTE_PREFIX)
+    prefix = REMOTE_PREFIX if remote else "screenshots/"
+    key = screenshot.storage_path.removeprefix(prefix)
+    parent, _, filename = key.rpartition("/")
+    if (
+        screenshot.storage_path != prefix + key
+        or parent != directory
+        or not re.fullmatch(r"[A-Za-z0-9_. -]+\.png", filename, re.IGNORECASE)
+    ):
+        raise GitHubServiceError("Invalid screenshot location.")
+
+    try:
+        if remote:
+            image = download_object("screenshots", key, MAX_SCREENSHOT_BYTES)
+        else:
+            root = (Path(settings.BASE_DIR) / "screenshots").resolve()
+            path = root / key
+            if path.resolve() != path:
+                raise GitHubServiceError("Invalid screenshot location.")
+            try:
+                image = path.open("rb")
+            except FileNotFoundError:
+                if settings.CHANGEDESK_STORAGE_BACKEND != "supabase":
+                    raise
+                # Preserve the path used in historical approval hashes.
+                image = download_object("screenshots", key, MAX_SCREENSHOT_BYTES)
+
+        try:
+            if image.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+                raise GitHubServiceError("Invalid screenshot evidence.")
+            image.seek(0)
+        except Exception:
+            image.close()
+            raise
+        return image
+    except OSError:
+        raise GitHubServiceError("Screenshot evidence is unavailable.") from None
 
 
 # ==========================================
@@ -285,7 +338,7 @@ def run_screenshot_capture(
     run_id,
 ):
 
-    screenshot_root = get_screenshot_root()
+    remote = settings.CHANGEDESK_STORAGE_BACKEND == "supabase"
 
     with create_website_snapshots(
         workspace_id=workspace_id,
@@ -304,7 +357,6 @@ def run_screenshot_capture(
 
         with TemporaryDirectory(
             prefix=".capture-",
-            dir=screenshot_root,
         ) as temporary_directory:
 
             temporary_root = Path(
@@ -381,6 +433,7 @@ def run_screenshot_capture(
 
             saved_records = []
             created_files = []
+            uploaded_keys = []
 
             try:
 
@@ -418,65 +471,29 @@ def run_screenshot_capture(
 
                         if existing:
 
-                            existing_file = (
-                                Path(settings.BASE_DIR)
-                                / existing.storage_path
-                            ).resolve()
-
-                            expected_directory = (
-                                screenshot_root
-                                / f"workspace-{workspace_id}"
-                                / f"run-{run_id}"
-                            ).resolve()
-
-                            if (
-                                not existing_file.is_relative_to(
-                                    expected_directory
-                                )
-                                or not existing_file.is_file()
-                                or existing_file.stat().st_size == 0
-                            ):
-
-                                raise GitHubServiceError(
-                                    "Existing screenshot file unavailable."
-                                )
-
+                            with open_screenshot(existing):
+                                pass
                             saved_records.append(existing)
-
                             continue
 
-                        destination_directory = (
-                            screenshot_root
-                            / f"workspace-{workspace_id}"
-                            / f"run-{run_id}"
-                            / capture["commit_sha"]
+                        directory = screenshot_directory(
+                            workspace_id, run_id, capture["commit_sha"],
                         )
-
-                        destination_directory.mkdir(
-                            parents=True,
-                            exist_ok=True,
-                        )
-
-                        filename = (
-                            f"{capture['screenshot_type']}-"
-                            f"{uuid.uuid4().hex}.png"
-                        )
-
-                        destination = (
-                            destination_directory
-                            / filename
-                        )
-
-                        shutil.move(
-                            str(capture["temporary_path"]),
-                            str(destination),
-                        )
-
-                        created_files.append(destination)
-
-                        storage_path = destination.relative_to(
-                            Path(settings.BASE_DIR).resolve()
-                        ).as_posix()
+                        filename = f"{capture['screenshot_type']}-{uuid.uuid4().hex}.png"
+                        key = f"{directory}/{filename}"
+                        source = capture["temporary_path"]
+                        if remote:
+                            if source.stat().st_size > MAX_SCREENSHOT_BYTES:
+                                raise GitHubServiceError("Screenshot exceeds its storage size limit.")
+                            upload_object("screenshots", key, source, "image/png")
+                            uploaded_keys.append(key)
+                            storage_path = REMOTE_PREFIX + key
+                        else:
+                            storage_path = f"screenshots/{key}"
+                            destination = Path(settings.BASE_DIR) / storage_path
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.move(source, destination)
+                            created_files.append(destination)
 
                         record = Screenshot.objects.create(
                             workspace_id=workspace_id,
@@ -491,7 +508,9 @@ def run_screenshot_capture(
 
                         saved_records.append(record)
 
-            except Exception:
+            except Exception as error:
+
+                discard_objects("screenshots", uploaded_keys)
 
                 # Clean up new files if saving fails.
 
@@ -501,6 +520,8 @@ def run_screenshot_capture(
                         missing_ok=True
                     )
 
+                if isinstance(error, OSError):
+                    raise GitHubServiceError("Unable to store screenshot evidence.") from None
                 raise
 
             return saved_records

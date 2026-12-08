@@ -1,5 +1,3 @@
-"""Discover only the isolated Django tests in this folder."""
-
 AUTOMATED_MODULES = (
     "tests",
     "test_analytics",
@@ -8,6 +6,7 @@ AUTOMATED_MODULES = (
     "test_external_links",
     "test_health_service",
     "test_permission_matrix",
+    "test_private_storage",
     "test_ready_notification",
     "test_repair",
     "test_rollback",

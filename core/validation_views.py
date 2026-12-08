@@ -1,14 +1,10 @@
 import json
-import re
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from core.models import ToolCallLog
 from collections import Counter
-from pathlib import Path
 from django.db import models
 from django.db import transaction
-
-from django.conf import settings
 
 from django.http import (
     FileResponse,
@@ -61,7 +57,9 @@ from core.services.validation_workflow import (
     REQUIRED_CHECK_TYPES,
 )
 
+from core.services.github_service import GitHubServiceError
 from core.services.screenshot_service import (
+    open_screenshot,
     VIEWPORT_WIDTH,
     VIEWPORT_HEIGHT,
 )
@@ -87,60 +85,6 @@ def authorized_runs(workspace):
         "change_plan",
         "change_plan__approved_by",
     )
-
-
-# ==========================================
-# Validate screenshot storage path
-# ==========================================
-
-def get_screenshot_file(screenshot):
-
-    run = screenshot.ai_run
-
-    if screenshot.screenshot_type == "before":
-        expected_commit = run.base_commit_sha
-
-    elif screenshot.screenshot_type == "after":
-        expected_commit = run.head_commit_sha
-
-    else:
-        raise Http404("Invalid screenshot type.")
-
-    if (
-        screenshot.commit_sha != expected_commit
-        or not re.fullmatch(
-            r"[a-f0-9]{40}",
-            expected_commit
-        )
-    ):
-        raise Http404("Invalid screenshot commit.")
-
-    root = (
-        Path(settings.BASE_DIR)
-        / "screenshots"
-    ).resolve()
-
-    expected_directory = (
-        root
-        / f"workspace-{screenshot.workspace_id}"
-        / f"run-{run.id}"
-        / expected_commit
-    )
-
-    file_path = (
-        Path(settings.BASE_DIR)
-        / screenshot.storage_path
-    ).resolve()
-
-    if (
-        not expected_directory.is_relative_to(root)
-        or file_path.parent != expected_directory
-        or file_path.suffix.lower() != ".png"
-        or not file_path.is_file()
-    ):
-        raise Http404("Screenshot unavailable.")
-
-    return file_path
 
 
 # ==========================================
@@ -329,7 +273,7 @@ def validation_detail(request, run_id,review_mode=False):
 
     # Retrieve screenshot evidence.
 
-    screenshots = Screenshot.objects.filter(
+    screenshots = Screenshot.objects.select_related("ai_run").filter(
         workspace=request.workspace,
         ai_run=run,
         viewport_width=VIEWPORT_WIDTH,
@@ -343,19 +287,17 @@ def validation_detail(request, run_id,review_mode=False):
         if screenshot.page_path not in pages:
             continue
 
-        try:
-            get_screenshot_file(screenshot)
-
-        except Http404:
+        key = (screenshot.page_path, screenshot.screenshot_type)
+        if key in screenshot_map:
             continue
 
-        key = (
-            screenshot.page_path,
-            screenshot.screenshot_type,
-        )
+        try:
+            with open_screenshot(screenshot):
+                pass
+        except GitHubServiceError:
+            continue
 
-        if key not in screenshot_map:
-            screenshot_map[key] = screenshot
+        screenshot_map[key] = screenshot
 
     comparisons = []
 
@@ -707,27 +649,10 @@ def serve_screenshot(request, screenshot_id):
         pk=screenshot_id,
     )
 
-    file_path = get_screenshot_file(screenshot)
-
     try:
-
-        image_file = file_path.open("rb")
-
-    except OSError:
-
-        raise Http404(
-            "Screenshot unavailable."
-        ) from None
-
-    # Verify the PNG signature.
-
-    if image_file.read(8) != b"\x89PNG\r\n\x1a\n":
-
-        image_file.close()
-
-        raise Http404("Invalid screenshot file.")
-
-    image_file.seek(0)
+        image_file = open_screenshot(screenshot)
+    except GitHubServiceError:
+        raise Http404("Screenshot unavailable.") from None
 
     response = FileResponse(
         image_file,

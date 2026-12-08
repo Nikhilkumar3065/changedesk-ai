@@ -1,6 +1,3 @@
-from pathlib import Path
-
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -12,6 +9,7 @@ from core.models import (
     ToolCallLog,
 )
 
+from core.services.screenshot_service import open_screenshot
 from core.services.validation_context import (
     build_validation_context,
 )
@@ -101,43 +99,9 @@ def determine_validation_status(
 
 def verify_screenshot_files(screenshots):
 
-    root = (
-        Path(settings.BASE_DIR)
-        / "screenshots"
-    ).resolve()
-
     for screenshot in screenshots:
-
-        expected_directory = (
-            root
-            / f"workspace-{screenshot.workspace_id}"
-            / f"run-{screenshot.ai_run_id}"
-            / screenshot.commit_sha
-        )
-
-        file = (
-            Path(settings.BASE_DIR)
-            / screenshot.storage_path
-        ).resolve()
-
-        if (
-            not expected_directory.is_relative_to(root)
-            or file.parent != expected_directory
-            or file.suffix.lower() != ".png"
-            or not file.is_file()
-        ):
-
-            raise GitHubServiceError(
-                "Screenshot evidence is unavailable."
-            )
-
-        with file.open("rb") as image:
-
-            if image.read(8) != b"\x89PNG\r\n\x1a\n":
-
-                raise GitHubServiceError(
-                    "Invalid screenshot evidence."
-                )
+        with open_screenshot(screenshot):
+            pass
 
 
 # ==========================================

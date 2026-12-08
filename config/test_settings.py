@@ -36,3 +36,6 @@ CSRF_COOKIE_SECURE = False
 PASSWORD_HASHERS = [
     'django.contrib.auth.hashers.MD5PasswordHasher'
 ]
+
+# Only tests with mocked storage responses opt into the remote backend.
+CHANGEDESK_STORAGE_BACKEND = "local"

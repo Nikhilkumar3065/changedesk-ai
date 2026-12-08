@@ -1,8 +1,5 @@
 import hashlib
 import json
-from pathlib import Path
-
-from django.conf import settings
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.core.serializers.json import DjangoJSONEncoder
@@ -15,10 +12,9 @@ from core.models import (
 )
 from core.permissions import has_permission
 from core.services.github_service import GitHubSecurityError, GitHubServiceError
-from core.services.screenshot_service import VIEWPORT_HEIGHT, VIEWPORT_WIDTH
+from core.services.screenshot_service import VIEWPORT_HEIGHT, VIEWPORT_WIDTH, open_screenshot
 from core.services.validation_context import build_validation_context, preview_run_allowed
 from core.services.validation_service import get_validation_pages
-from core.services.validation_status import verify_screenshot_files
 from core.services.validation_workflow import verify_check_records, verify_screenshot_records
 
 
@@ -84,10 +80,9 @@ def approval_evidence(run, checks, screenshots, files):
     try:
         verify_check_records(context, checks, pages, attempt)
         verify_screenshot_records(context, screenshots, pages)
-        verify_screenshot_files(screenshots)
         images = []
         for screenshot in sorted(screenshots, key=lambda item: item.pk):
-            with (Path(settings.BASE_DIR) / screenshot.storage_path).open("rb") as image:
+            with open_screenshot(screenshot) as image:
                 images.append((screenshot.pk, hashlib.file_digest(image, "sha256").hexdigest()))
     except (GitHubSecurityError, GitHubServiceError, OSError) as exc:
         raise ApprovalError("Required validation or screenshot evidence is unavailable.") from exc
@@ -190,7 +185,7 @@ def current_approval_evidence(run):
     latest = checks.order_by("-attempt_number", "-id").first()
     checks = list(checks.filter(attempt_number=latest.attempt_number)) if latest else []
 
-    candidates = Screenshot.objects.filter(
+    candidates = Screenshot.objects.select_related("ai_run").filter(
         **scope, viewport_width=VIEWPORT_WIDTH, viewport_height=VIEWPORT_HEIGHT,
     ).order_by("-id")
     screenshots = {}

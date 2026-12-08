@@ -1,3 +1,4 @@
+import mimetypes
 import re
 import time
 import uuid
@@ -10,11 +11,17 @@ from urllib.parse import quote
 from django.conf import settings
 from django.core import signing
 
+from core.services.storage_service import (
+    discard_objects,
+    download_object,
+    upload_object,
+)
 from core.services.repository_paths import is_safe_repository_path
 
 from core.services.preview_service import (
     create_website_snapshots,
     ALLOWED_EXTENSIONS,
+    MAX_FILE_SIZE,
 )
 
 
@@ -76,17 +83,53 @@ def cleanup_expired_previews():
             continue
 
 
+def preview_content_type(asset):
+    return {
+        ".html": "text/html; charset=utf-8",
+        ".htm": "text/html; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".js": "application/javascript",
+        ".mjs": "application/javascript",
+        ".svg": "image/svg+xml",
+    }.get(Path(asset).suffix.lower()) or mimetypes.guess_type(asset)[0] or "application/octet-stream"
+
+
+def preview_prefix(workspace_id, run_id, bundle_id):
+    return f"workspace-{workspace_id}/run-{run_id}/{bundle_id}"
+
+
+def upload_preview_bundle(snapshots, prefix, page):
+    uploaded = []
+    try:
+        for version in ("before", "after"):
+            root = Path(snapshots[f"{version}_directory"])
+            if not (root / page).is_file():
+                raise FileNotFoundError("Preview target page not found.")
+            for source in root.rglob("*"):
+                if source.is_symlink() or not source.is_file():
+                    continue
+                asset = source.relative_to(root).as_posix()
+                if not is_safe_repository_path(asset) or source.suffix.lower() not in ALLOWED_EXTENSIONS:
+                    continue
+                key = f"{prefix}/{version}/{asset}"
+                upload_object("previews", key, source, preview_content_type(asset))
+                uploaded.append(key)
+    except Exception:
+        discard_objects("previews", uploaded)
+        raise
+
+
 # ==========================================
 # Create signed preview URLs
 # ==========================================
 
 def create_preview_bundle(workspace_id, run_id):
 
-    cleanup_expired_previews()
+    backend = settings.CHANGEDESK_STORAGE_BACKEND
+    if backend == "local":
+        cleanup_expired_previews()
 
-    root = get_preview_root()
     bundle_id = uuid.uuid4().hex
-    destination = root / bundle_id
 
     with create_website_snapshots(
         workspace_id=workspace_id,
@@ -105,34 +148,22 @@ def create_preview_bundle(workspace_id, run_id):
 
         page = target_pages[0]
 
-        # Copy snapshots before temporary cleanup.
-
-        with TemporaryDirectory(
-            prefix=".building-",
-            dir=root,
-        ) as temporary_directory:
-
-            staging = (
-                Path(temporary_directory) / "bundle"
-            )
-
-            staging.mkdir()
-
-            shutil.copytree(
-                snapshots["before_directory"],
-                staging / "before",
-            )
-
-            shutil.copytree(
-                snapshots["after_directory"],
-                staging / "after",
-            )
-
-            staging.rename(destination)
+        if backend == "supabase":
+            prefix = preview_prefix(workspace_id, run_id, bundle_id)
+            upload_preview_bundle(snapshots, prefix, page)
+        else:
+            root = get_preview_root()
+            with TemporaryDirectory(prefix=".building-", dir=root) as temporary_directory:
+                staging = Path(temporary_directory) / "bundle"
+                staging.mkdir()
+                shutil.copytree(snapshots["before_directory"], staging / "before")
+                shutil.copytree(snapshots["after_directory"], staging / "after")
+                staging.rename(root / bundle_id)
 
         token = signing.dumps(
             {
                 "bundle_id": bundle_id,
+                "storage_backend": backend,
                 "workspace_id": workspace_id,
                 "run_id": run_id,
                 "head_commit": context[
@@ -169,7 +200,7 @@ def create_preview_bundle(workspace_id, run_id):
 # Resolve authorized preview files
 # ==========================================
 
-def resolve_preview_file(token, version, asset):
+def open_preview_asset(token, version, asset):
 
     if version not in {"before", "after"}:
         raise ValueError("Invalid preview version.")
@@ -188,31 +219,26 @@ def resolve_preview_file(token, version, asset):
     ):
         raise ValueError("Invalid preview identifier.")
 
-    if not is_safe_repository_path(asset):
+    if (
+        not is_safe_repository_path(asset)
+        or Path(asset).suffix.lower() not in ALLOWED_EXTENSIONS
+    ):
         raise ValueError("Invalid preview path.")
 
-    parts = asset.split("/")
+    backend = payload.get("storage_backend", "local")
+    if backend == "supabase":
+        workspace_id = payload.get("workspace_id")
+        run_id = payload.get("run_id")
+        if any(type(value) is not int or value < 1 for value in (workspace_id, run_id)):
+            raise ValueError("Invalid preview scope.")
+        prefix = preview_prefix(workspace_id, run_id, bundle_id)
+        return download_object("previews", f"{prefix}/{version}/{asset}", MAX_FILE_SIZE)
+    if backend != "local":
+        raise ValueError("Invalid preview storage backend.")
 
-    root = (
-        get_preview_root()
-        / bundle_id
-        / version
-    )
-
-    target = (
-        root / Path(*parts)
-    ).resolve()
-
-    if not target.is_relative_to(root):
-        raise ValueError("Unsafe preview file.")
-
-    if (
-        not target.is_file()
-        or target.suffix.lower()
-        not in ALLOWED_EXTENSIONS
-    ):
-        raise FileNotFoundError(
-            "Preview file not found."
-        )
-
-    return target
+    cache_root = Path(settings.PREVIEW_CACHE_ROOT).resolve()
+    root = cache_root / bundle_id / version
+    target = (root / asset).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        raise FileNotFoundError("Preview file not found.")
+    return target.open("rb")
