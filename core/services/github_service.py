@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import re
 import requests
 
 from urllib.parse import quote
@@ -14,9 +15,7 @@ from core.models import (
 from core.encryption import decrypt_credential
 from core.services.image_assets import binary_diff, image_format, image_replacements, inspect_image
 
-from core.services.planning_service import (
-    is_allowed_path,
-)
+from core.services.repository_paths import is_allowed_path
 
 from core.services.identification_service import (
     ALLOWED_REPOSITORIES,
@@ -321,52 +320,6 @@ class GitHubService:
                 "Unauthorized file path blocked."
             )
 
-        blocked_directories = {
-
-            "config",
-
-            "credentials",
-
-            "secrets",
-
-            "node_modules",
-
-            "vendor",
-
-        }
-
-        blocked_names = {
-
-            "credentials.js",
-
-            "config.js",
-
-            "token.js",
-
-            "secrets.js",
-
-        }
-
-        parts = path.lower().split("/")
-
-        if any(
-
-            part in blocked_directories
-
-            for part in parts[:-1]
-
-        ):
-
-            raise GitHubSecurityError(
-                "Restricted directory blocked."
-            )
-
-        if parts[-1] in blocked_names:
-
-            raise GitHubSecurityError(
-                "Restricted file blocked."
-            )
-
         return path
 
 
@@ -541,6 +494,9 @@ class GitHubService:
 
         self._check_authorization()
 
+        if ai_branch:
+            self._check_ai_branch()
+
         if ai_branch and not self._branch_created:
 
             raise GitHubServiceError(
@@ -700,9 +656,9 @@ class GitHubService:
 
     def _read_original(self, path):
 
-        self.prepare()
-
         self.validate_path(path)
+
+        self.prepare()
 
         if path not in self._files:
 
@@ -947,9 +903,15 @@ class GitHubService:
         self._staged_files[path] = content
         return {"file": path, "status": "staged"}
 
+    def _check_ai_branch(self):
+        pattern = rf"ai/change-{self.change_request.pk}(?:-attempt-[1-9][0-9]*)?"
+        if not re.fullmatch(pattern, self.branch_name):
+            raise GitHubSecurityError("Unauthorized AI branch.")
+
     def create_ai_branch(self):
 
         self._check_authorization()
+        self._check_ai_branch()
 
         self.prepare()
 

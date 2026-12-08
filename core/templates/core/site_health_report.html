@@ -1,0 +1,190 @@
+{% extends 'core/base.html' %}
+
+{% block title %}{{ site.site_name }} Health Report | ChangeDesk AI{% endblock %}
+
+{% block content %}
+<style>
+    .health-header, .health-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+    .health-header { justify-content: space-between; margin-bottom: 20px; }
+    .health-actions a { text-decoration: none; }
+    .health-report .dashboard-card { margin-bottom: 20px; }
+    .health-report h2 { margin-bottom: 12px; }
+    .health-summary {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+        gap: 12px 20px;
+        margin-top: 16px;
+    }
+    .health-summary dt { color: #475569; font-size: 14px; }
+    .health-summary dd { margin: 4px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+    .health-table { overflow-x: auto; }
+    .health-table table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .health-table th, .health-table td {
+        text-align: left;
+        vertical-align: top;
+        padding: 10px;
+        border-bottom: 1px solid #e2e8f0;
+        overflow-wrap: anywhere;
+    }
+    .health-table th { background: #f1f5f9; }
+    .health-state { display: inline-block; border-radius: 6px; padding: 3px 8px; background: #f1f5f9; }
+    .health-state.pending, .health-state.running { background: #fef3c7; color: #92400e; }
+    .health-state.failed, .health-message.error { background: #fee2e2; color: #991b1b; }
+    .health-state.completed { background: #dbeafe; color: #1e40af; }
+    .health-message { background: #dbeafe; padding: 10px; border-radius: 6px; margin-bottom: 12px; }
+</style>
+
+<div class="health-report">
+    <p><a href="{% url 'client_sites' %}">Client Websites</a></p>
+    <div class="health-header">
+        <h1>{{ site.site_name }} Health Report</h1>
+        <div class="health-actions">
+            <a class="btn" href="{{ request.path }}">Refresh</a>
+            {% if can_run_scan %}
+                <form action="{% url 'site_health_check' site.pk %}" method="post">
+                    {% csrf_token %}
+                    <button class="btn" type="submit" {% if scan_in_progress %}disabled{% endif %}>Check Now</button>
+                </form>
+            {% endif %}
+        </div>
+    </div>
+
+    {% for message in messages %}
+        <p class="health-message {{ message.tags }}" role="status">{{ message }}</p>
+    {% endfor %}
+
+    <section class="dashboard-card">
+        <h2>Latest scan</h2>
+        <p>
+            <span class="health-state {{ latest.status }}">
+                {% if latest.status == 'pending' %}Scan queued
+                {% elif latest.status == 'running' %}Scan running
+                {% elif latest.status == 'completed' %}Scan completed
+                {% elif latest.status == 'failed' %}Scan failed
+                {% else %}Not Yet Scanned{% endif %}
+            </span>
+        </p>
+        <dl class="health-summary">
+            <div><dt>Website URL</dt><dd>{{ site.live_url }}</dd></div>
+            <div><dt>Repository</dt><dd>{{ site.github_owner }}/{{ site.github_repo }}</dd></div>
+            <div><dt>Trigger</dt><dd>{{ latest.get_trigger_type_display|default:"—" }}</dd></div>
+            <div><dt>Last successful scan</dt><dd>{{ last_success.completed_at|date:"Y-m-d H:i T"|default:"—" }}</dd></div>
+            <div><dt>Pages checked</dt><dd>{% if latest.status == 'completed' %}{{ latest.pages_checked }}{% else %}—{% endif %}</dd></div>
+            <div><dt>Issues found</dt><dd>{% if latest.status == 'completed' %}{{ latest.issues_found }}{% else %}—{% endif %}</dd></div>
+            <div>
+                <dt>Next scheduled scan</dt>
+                <dd>
+                    {% if not site.is_active %}Inactive website
+                    {% elif scan_in_progress %}After the current scan finishes
+                    {% elif next_scan_at %}Eligible from {{ next_scan_at|date:"Y-m-d H:i T" }}
+                    {% else %}Eligible on the next worker cycle{% endif %}
+                </dd>
+            </div>
+        </dl>
+    </section>
+
+    <section class="dashboard-card">
+        <h2>Findings{% if selected %} for scan #{{ selected.pk }}{% endif %}</h2>
+        <p>Local images larger than 2 MiB (2,097,152 bytes) are flagged as oversized.</p>
+        {% if selected %}
+            <p>{{ selected.get_trigger_type_display }} · {{ selected.get_status_display }}</p>
+        {% endif %}
+        {% if issues %}
+            <div class="health-table" tabindex="0" aria-label="Scan findings">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Page path</th><th scope="col">Issue type</th><th scope="col">Severity</th>
+                        <th scope="col">Description</th><th scope="col">Suggested fix</th>
+                        <th scope="col">Status</th><th scope="col">Detected</th>
+                        <th scope="col">Change request</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for issue in issues %}
+                            <tr>
+                                <td>{{ issue.page_path }}</td><td>{{ issue.get_issue_type_display }}</td>
+                                <td>{{ issue.get_severity_display }}</td><td>{{ issue.description }}</td>
+                                <td>{{ issue.suggested_fix|default:"—" }}</td><td>{{ issue.get_status_display }}</td>
+                                <td>{{ issue.created_at|date:"Y-m-d H:i T" }}</td>
+                                <td>
+                                    {% if issue.linked_health_request %}
+                                        <p>#{{ issue.linked_health_request.pk }} · {{ issue.linked_health_request.get_status_display }}</p>
+                                        <a href="{% url 'request_detail' issue.linked_health_request.pk %}">
+                                            {% if issue.linked_health_request.status == 'draft' %}View Draft{% else %}View Request{% endif %}
+                                        </a>
+                                        {% include 'core/health_draft_actions.html' with health_request=issue.linked_health_request can_approve=issue.can_approve_health_draft can_delete=issue.can_delete_health_draft csrf_token=csrf_token only %}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% elif selected.status == 'completed' %}
+            {% if selected.external_link_warnings %}
+                <p>No confirmed issues were detected in this scan.</p>
+            {% else %}
+                <p>No issues were detected in this scan.</p>
+            {% endif %}
+        {% else %}
+            <p>Findings are available after a scan completes.</p>
+        {% endif %}
+    </section>
+
+    {% if selected.external_link_warnings %}
+        <section class="dashboard-card">
+            <h2>External links requiring inspection</h2>
+            <div class="health-table" tabindex="0" aria-label="External link warnings">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Page path</th><th scope="col">Destination</th>
+                        <th scope="col">Status</th><th scope="col">Reason</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for link in selected.external_link_warnings %}
+                            <tr>
+                                <td>{{ link.page_path }}</td><td>{{ link.href }}</td>
+                                <td>{{ link.status|capfirst }}</td><td>{{ link.reason }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% endif %}
+
+    <section class="dashboard-card">
+        <h2>Scan history</h2>
+        {% if scans %}
+            <div class="health-table" tabindex="0" aria-label="Scan history">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Scan</th><th scope="col">Trigger</th><th scope="col">Status</th>
+                        <th scope="col">Pages checked</th><th scope="col">Issues found</th>
+                        <th scope="col">Start time</th><th scope="col">Completion time</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for scan in scans %}
+                            <tr>
+                                <td><a href="{% url 'site_health_history' site.pk scan.pk %}">#{{ scan.pk }}</a></td>
+                                <td>{{ scan.get_trigger_type_display }}</td><td>{{ scan.get_status_display }}</td>
+                                <td>{{ scan.pages_checked }}</td><td>{{ scan.issues_found }}</td>
+                                <td>{% if scan.status == 'pending' %}—{% else %}{{ scan.started_at|date:"Y-m-d H:i T" }}{% endif %}</td>
+                                <td>{{ scan.completed_at|date:"Y-m-d H:i T"|default:"—" }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>No scans have been recorded.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

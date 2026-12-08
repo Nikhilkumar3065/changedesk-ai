@@ -1042,6 +1042,7 @@ class HealthScan(WorkspaceScopedModel):
     pages_checked = models.PositiveIntegerField(default=0)
 
     issues_found = models.PositiveIntegerField(default=0)
+    external_link_warnings = models.JSONField(null=True, blank=True)
 
     started_at = models.DateTimeField(auto_now_add=True)
 

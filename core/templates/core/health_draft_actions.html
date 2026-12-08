@@ -1,0 +1,17 @@
+{% if can_approve %}
+    <form method="post" action="{% url 'health_draft_action' health_request.pk 'approve' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn">Approve Draft</button>
+    </form>
+{% endif %}
+{% if can_delete %}
+    <details>
+        <summary>Delete Draft</summary>
+        <form method="post" action="{% url 'health_draft_action' health_request.pk 'delete' %}">
+            {% csrf_token %}
+            <p>This deletes the request and keeps the original health findings.</p>
+            <label><input type="checkbox" name="confirm_delete" value="1" required> Confirm deletion</label>
+            <button type="submit" class="btn">Delete Draft</button>
+        </form>
+    </details>
+{% endif %}

@@ -19,6 +19,7 @@ from core.models import (
 from core.encryption import decrypt_credential
 
 from core.services.email_service import HTMLTextExtractor
+from core.services.repository_paths import is_allowed_path
 
 
 MODEL_NAME = os.getenv(
@@ -37,6 +38,17 @@ ALLOWED_REPOSITORIES = {
 
 class IdentificationError(Exception):
     pass
+
+
+def registered_repository_allowed(site):
+    return (
+        site.github_owner.lower() == "nikhilkumar3065"
+        and site.github_repo.lower() in ALLOWED_REPOSITORIES
+        and site.github_branch == "main"
+        and not ClientSite.objects.filter(
+            github_owner__iexact=site.github_owner, github_repo__iexact=site.github_repo,
+        ).exclude(workspace_id=site.workspace_id).exists()
+    )
 
 
 # ==========================================
@@ -193,14 +205,7 @@ def get_website_pages(site, workspace_id):
 
     # Preserve demo repository restrictions
 
-    if (
-
-        site.github_owner.lower() != "nikhilkumar3065"
-
-        or site.github_repo.lower()
-        not in ALLOWED_REPOSITORIES
-
-    ):
+    if not registered_repository_allowed(site):
 
         raise IdentificationError(
             "Repository is not authorized."
@@ -274,6 +279,7 @@ def get_website_pages(site, workspace_id):
         and item.get("mode") in ("100644", "100755")
 
         and item.get("path", "").lower().endswith(".html")
+        and is_allowed_path(item.get("path"))
 
         and item.get("size", 0) <= 100000
 

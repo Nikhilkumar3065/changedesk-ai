@@ -3,6 +3,8 @@ import stat
 import zipfile
 import requests
 
+from core.services.repository_paths import is_safe_repository_path
+
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from contextlib import contextmanager
@@ -276,12 +278,7 @@ def _extract_archive(archive_path, destination):
                         "Unexpected archive file."
                     )
 
-                # Exclude hidden files and directories.
-
-                if any(
-                    part.startswith(".")
-                    for part in relative_parts
-                ):
+                if not is_safe_repository_path("/".join(relative_parts)):
                     continue
 
                 relative_path = Path(*relative_parts)

@@ -1,284 +1,285 @@
-import os
-import ssl
-import time
-import smtplib
-import imaplib
-import email
+if __name__ == "__main__":
+    import os
+    import ssl
+    import time
+    import smtplib
+    import imaplib
+    import email
 
-from uuid import uuid4
-from email.message import EmailMessage
-from email.utils import make_msgid, formatdate
-from dotenv import load_dotenv
+    from uuid import uuid4
+    from email.message import EmailMessage
+    from email.utils import make_msgid, formatdate
+    from dotenv import load_dotenv
 
-load_dotenv(override=True)
-
-
-# Email configuration
-
-EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
-EMAIL_PORT = int(os.getenv("EMAIL_PORT", "465"))
-
-IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
-IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
-
-EMAIL_USER = os.getenv("EMAIL_HOST_USER")
-EMAIL_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
-
-if not EMAIL_USER or not EMAIL_PASSWORD:
-    raise ValueError("Email credentials are missing.")
-
-EMAIL_PASSWORD = EMAIL_PASSWORD.replace(" ", "")
-
-context = ssl.create_default_context()
-
-SUBJECT = f"ChangeDesk Thread Test {uuid4().hex[:8]}"
+    load_dotenv(override=True)
 
 
-# Send an email
+    # Email configuration
 
-def send_email(subject, body, message_id,
-               in_reply_to=None, references=None):
+    EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
+    EMAIL_PORT = int(os.getenv("EMAIL_PORT", "465"))
 
-    message = EmailMessage()
+    IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
+    IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
 
-    message["From"] = EMAIL_USER
-    message["To"] = EMAIL_USER
-    message["Subject"] = subject
-    message["Message-ID"] = message_id
-    message["Date"] = formatdate(localtime=True)
+    EMAIL_USER = os.getenv("EMAIL_HOST_USER")
+    EMAIL_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
 
-    if in_reply_to:
-        message["In-Reply-To"] = in_reply_to
+    if not EMAIL_USER or not EMAIL_PASSWORD:
+        raise ValueError("Email credentials are missing.")
 
-    if references:
-        message["References"] = references
+    EMAIL_PASSWORD = EMAIL_PASSWORD.replace(" ", "")
 
-    message.set_content(body)
+    context = ssl.create_default_context()
 
-    with smtplib.SMTP_SSL(
-        EMAIL_HOST,
-        EMAIL_PORT,
-        context=context,
-        timeout=20
-    ) as server:
+    SUBJECT = f"ChangeDesk Thread Test {uuid4().hex[:8]}"
 
-        server.login(
-            EMAIL_USER,
-            EMAIL_PASSWORD
+
+    # Send an email
+
+    def send_email(subject, body, message_id,
+                   in_reply_to=None, references=None):
+
+        message = EmailMessage()
+
+        message["From"] = EMAIL_USER
+        message["To"] = EMAIL_USER
+        message["Subject"] = subject
+        message["Message-ID"] = message_id
+        message["Date"] = formatdate(localtime=True)
+
+        if in_reply_to:
+            message["In-Reply-To"] = in_reply_to
+
+        if references:
+            message["References"] = references
+
+        message.set_content(body)
+
+        with smtplib.SMTP_SSL(
+            EMAIL_HOST,
+            EMAIL_PORT,
+            context=context,
+            timeout=20
+        ) as server:
+
+            server.login(
+                EMAIL_USER,
+                EMAIL_PASSWORD
+            )
+
+            server.send_message(message)
+
+
+    # Test same-thread communication
+
+    print("Testing same-thread email replies...")
+    print("Subject:", SUBJECT)
+
+    try:
+
+        # Step 1: Original client request
+
+        original_id = make_msgid()
+
+        send_email(
+            subject=SUBJECT,
+            body=(
+                "Hello ChangeDesk AI,\n\n"
+                "Please update the phone number on "
+                "the CarePlus Clinic contact page.\n\n"
+                "Thank you."
+            ),
+            message_id=original_id
         )
 
-        server.send_message(message)
+        print("\nPASS: Original client request sent.")
 
 
-# Test same-thread communication
+        # Step 2: Request received notification
 
-print("Testing same-thread email replies...")
-print("Subject:", SUBJECT)
+        received_id = make_msgid()
 
-try:
-
-    # Step 1: Original client request
-
-    original_id = make_msgid()
-
-    send_email(
-        subject=SUBJECT,
-        body=(
-            "Hello ChangeDesk AI,\n\n"
-            "Please update the phone number on "
-            "the CarePlus Clinic contact page.\n\n"
-            "Thank you."
-        ),
-        message_id=original_id
-    )
-
-    print("\nPASS: Original client request sent.")
-
-
-    # Step 2: Request received notification
-
-    received_id = make_msgid()
-
-    send_email(
-        subject=f"Re: {SUBJECT}",
-        body=(
-            "Hello,\n\n"
-            "We have received your website change request.\n"
-            "Our team will prepare a change plan.\n\n"
-            "Regards,\nChangeDesk AI"
-        ),
-        message_id=received_id,
-        in_reply_to=original_id,
-        references=original_id
-    )
-
-    print("PASS: Received notification sent.")
-
-
-    # Step 3: Ready for review notification
-
-    ready_id = make_msgid()
-
-    send_email(
-        subject=f"Re: {SUBJECT}",
-        body=(
-            "Hello,\n\n"
-            "Your sample website change is ready for review.\n"
-            "This is a demonstration notification only.\n\n"
-            "Regards,\nChangeDesk AI"
-        ),
-        message_id=ready_id,
-        in_reply_to=received_id,
-        references=f"{original_id} {received_id}"
-    )
-
-    print("PASS: Ready notification sent.")
-
-
-    # Step 4: Live notification
-
-    live_id = make_msgid()
-
-    send_email(
-        subject=f"Re: {SUBJECT}",
-        body=(
-            "Hello,\n\n"
-            "This is a test of the live notification.\n"
-            "No actual website changes have been deployed.\n\n"
-            "Regards,\nChangeDesk AI"
-        ),
-        message_id=live_id,
-        in_reply_to=ready_id,
-        references=(
-            f"{original_id} "
-            f"{received_id} "
-            f"{ready_id}"
-        )
-    )
-
-    print("PASS: Live notification sent.")
-
-
-    # Step 5: Verify emails through IMAP
-
-    expected_ids = {
-        original_id,
-        received_id,
-        ready_id,
-        live_id
-    }
-
-    found_messages = {}
-
-    print("\nVerifying email thread headers...")
-
-    with imaplib.IMAP4_SSL(
-        IMAP_HOST,
-        IMAP_PORT,
-        ssl_context=context,
-        timeout=20
-    ) as mailbox:
-
-        mailbox.login(
-            EMAIL_USER,
-            EMAIL_PASSWORD
+        send_email(
+            subject=f"Re: {SUBJECT}",
+            body=(
+                "Hello,\n\n"
+                "We have received your website change request.\n"
+                "Our team will prepare a change plan.\n\n"
+                "Regards,\nChangeDesk AI"
+            ),
+            message_id=received_id,
+            in_reply_to=original_id,
+            references=original_id
         )
 
-        status, _ = mailbox.select(
-            "INBOX",
-            readonly=True
+        print("PASS: Received notification sent.")
+
+
+        # Step 3: Ready for review notification
+
+        ready_id = make_msgid()
+
+        send_email(
+            subject=f"Re: {SUBJECT}",
+            body=(
+                "Hello,\n\n"
+                "Your sample website change is ready for review.\n"
+                "This is a demonstration notification only.\n\n"
+                "Regards,\nChangeDesk AI"
+            ),
+            message_id=ready_id,
+            in_reply_to=received_id,
+            references=f"{original_id} {received_id}"
         )
 
-        if status != "OK":
-            raise RuntimeError("Unable to open inbox.")
+        print("PASS: Ready notification sent.")
 
-        # Retry briefly if email delivery is delayed
 
-        for attempt in range(3):
+        # Step 4: Live notification
 
-            status, messages = mailbox.uid(
-                "search",
-                None,
-                "SUBJECT",
-                f'"{SUBJECT}"'
+        live_id = make_msgid()
+
+        send_email(
+            subject=f"Re: {SUBJECT}",
+            body=(
+                "Hello,\n\n"
+                "This is a test of the live notification.\n"
+                "No actual website changes have been deployed.\n\n"
+                "Regards,\nChangeDesk AI"
+            ),
+            message_id=live_id,
+            in_reply_to=ready_id,
+            references=(
+                f"{original_id} "
+                f"{received_id} "
+                f"{ready_id}"
+            )
+        )
+
+        print("PASS: Live notification sent.")
+
+
+        # Step 5: Verify emails through IMAP
+
+        expected_ids = {
+            original_id,
+            received_id,
+            ready_id,
+            live_id
+        }
+
+        found_messages = {}
+
+        print("\nVerifying email thread headers...")
+
+        with imaplib.IMAP4_SSL(
+            IMAP_HOST,
+            IMAP_PORT,
+            ssl_context=context,
+            timeout=20
+        ) as mailbox:
+
+            mailbox.login(
+                EMAIL_USER,
+                EMAIL_PASSWORD
+            )
+
+            status, _ = mailbox.select(
+                "INBOX",
+                readonly=True
             )
 
             if status != "OK":
-                raise RuntimeError("Email search failed.")
+                raise RuntimeError("Unable to open inbox.")
 
-            for message_id in messages[0].split():
+            # Retry briefly if email delivery is delayed
 
-                status, data = mailbox.uid(
-                    "fetch",
-                    message_id,
-                    "(BODY.PEEK[HEADER])"
+            for attempt in range(3):
+
+                status, messages = mailbox.uid(
+                    "search",
+                    None,
+                    "SUBJECT",
+                    f'"{SUBJECT}"'
                 )
 
                 if status != "OK":
-                    continue
+                    raise RuntimeError("Email search failed.")
 
-                for item in data:
+                for message_id in messages[0].split():
 
-                    if isinstance(item, tuple):
+                    status, data = mailbox.uid(
+                        "fetch",
+                        message_id,
+                        "(BODY.PEEK[HEADER])"
+                    )
 
-                        parsed = email.message_from_bytes(
-                            item[1]
-                        )
+                    if status != "OK":
+                        continue
 
-                        current_id = parsed.get(
-                            "Message-ID", ""
-                        ).strip()
+                    for item in data:
 
-                        if current_id in expected_ids:
+                        if isinstance(item, tuple):
 
-                            found_messages[current_id] = parsed
+                            parsed = email.message_from_bytes(
+                                item[1]
+                            )
 
-            if expected_ids.issubset(found_messages):
-                break
+                            current_id = parsed.get(
+                                "Message-ID", ""
+                            ).strip()
 
-            if attempt < 2:
-                time.sleep(3)
+                            if current_id in expected_ids:
 
-    expected_replies = {
-        received_id: original_id,
-        ready_id: received_id,
-        live_id: ready_id
-    }
+                                found_messages[current_id] = parsed
 
-    for child_id, parent_id in expected_replies.items():
+                if expected_ids.issubset(found_messages):
+                    break
 
-        message = found_messages.get(child_id)
+                if attempt < 2:
+                    time.sleep(3)
 
-        if message is None:
-            raise RuntimeError("Expected reply not found.")
+        expected_replies = {
+            received_id: original_id,
+            ready_id: received_id,
+            live_id: ready_id
+        }
 
-        actual_parent = message.get(
-            "In-Reply-To", ""
-        ).strip()
+        for child_id, parent_id in expected_replies.items():
 
-        if actual_parent != parent_id:
-            raise RuntimeError("Reply header mismatch.")
+            message = found_messages.get(child_id)
 
-        references = message.get("References", "").split()
+            if message is None:
+                raise RuntimeError("Expected reply not found.")
 
-        if original_id not in references:
-            raise RuntimeError("Original reference missing.")
+            actual_parent = message.get(
+                "In-Reply-To", ""
+            ).strip()
 
-        print("PASS: Reply headers verified.")
+            if actual_parent != parent_id:
+                raise RuntimeError("Reply header mismatch.")
 
-    if original_id not in found_messages:
-        raise RuntimeError("Original email not found.")
+            references = message.get("References", "").split()
 
-    print("\n" + "=" * 50)
+            if original_id not in references:
+                raise RuntimeError("Original reference missing.")
 
-    print("Emails found:", len(found_messages))
+            print("PASS: Reply headers verified.")
 
-    print("PASS: All email thread headers verified.")
+        if original_id not in found_messages:
+            raise RuntimeError("Original email not found.")
 
-    print("Check Gmail conversation view manually.")
+        print("\n" + "=" * 50)
 
-    print("=" * 50)
+        print("Emails found:", len(found_messages))
 
-except Exception as error:
+        print("PASS: All email thread headers verified.")
 
-    print("\nFAILED:", error)
+        print("Check Gmail conversation view manually.")
+
+        print("=" * 50)
+
+    except Exception as error:
+
+        print("\nFAILED:", error)

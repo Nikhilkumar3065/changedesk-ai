@@ -4,14 +4,16 @@ import time
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
+from core.services.health_service import recover_interrupted_health_scans
 from core.services.workflow_service import (
     WORKER_LOCK, configured_worker_connections, process_execution, process_inboxes,
-    process_notifications, process_validation, recover_interrupted_runs,
+    process_health_scan, process_notifications, process_validation, recover_interrupted_runs,
+    schedule_health_scans,
 )
 
 
 class Command(BaseCommand):
-    help = "Process queued ChangeDesk executions, validation, inboxes and notifications."
+    help = "Process queued ChangeDesk executions, validation, inboxes, notifications and health scans."
 
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true", help="Process one bounded cycle and exit.")
@@ -61,6 +63,8 @@ class Command(BaseCommand):
             recover_interrupted_runs()
             next_inbox = 0
             inbox_positions = {}
+            health_site_cursor = 0
+            health_recovery_cursor = 0
             while not stopping:
                 guarded(process_execution)
                 if not stopping:
@@ -70,6 +74,14 @@ class Command(BaseCommand):
                 if not stopping and time.monotonic() >= next_inbox:
                     process_inboxes(self.stderr.write, stop=lambda: stopping, positions=inbox_positions)
                     next_inbox = time.monotonic() + options["inbox_interval"]
+                if not stopping:
+                    if connection.connection is not session:
+                        raise CommandError("Worker stopped after losing its processing session.")
+                    health_recovery_cursor = guarded(
+                        recover_interrupted_health_scans, after_scan_id=health_recovery_cursor,
+                    )
+                    health_site_cursor = guarded(schedule_health_scans, after_site_id=health_site_cursor)
+                    guarded(process_health_scan)
                 if options["once"]:
                     break
                 for _ in range(options["interval"]):

@@ -10,6 +10,8 @@ from urllib.parse import quote
 from django.conf import settings
 from django.core import signing
 
+from core.services.repository_paths import is_safe_repository_path
+
 from core.services.preview_service import (
     create_website_snapshots,
     ALLOWED_EXTENSIONS,
@@ -186,28 +188,16 @@ def resolve_preview_file(token, version, asset):
     ):
         raise ValueError("Invalid preview identifier.")
 
-    if (
-        not asset
-        or "\\" in asset
-        or ":" in asset
-        or "\x00" in asset
-    ):
+    if not is_safe_repository_path(asset):
         raise ValueError("Invalid preview path.")
 
     parts = asset.split("/")
-
-    if any(
-        part in {"", ".", ".."}
-        or part.startswith(".")
-        for part in parts
-    ):
-        raise ValueError("Unsafe preview path.")
 
     root = (
         get_preview_root()
         / bundle_id
         / version
-    ).resolve()
+    )
 
     target = (
         root / Path(*parts)

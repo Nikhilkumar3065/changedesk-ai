@@ -356,7 +356,13 @@
 
                             </td>
 
-                            <td>{{ change.get_source_display }}</td>
+                            <td>
+                                {% if change.source == 'health_scan' and change.status == 'draft' %}
+                                    Health Scan Draft
+                                {% else %}
+                                    {{ change.get_source_display }}
+                                {% endif %}
+                            </td>
 
                             <td>
                                 {{ change.requester_email|default:"—" }}

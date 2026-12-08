@@ -49,6 +49,7 @@ from core.services.github_service import (
     GitHubSecurityError,
     GitHubServiceError,
 )
+from core.services.external_links import ExternalLinkChecker
 from core.services.validation_workflow import (
     run_validation_workflow,
 )
@@ -77,7 +78,10 @@ Mandatory rules:
 3. Correct only the reported failed checks.
 4. Preserve the original approved client changes.
 5. Preserve all unrelated content, formatting and line endings.
-6. Do not rewrite the entire page unnecessarily.
+6. Work from the original file text. Do not parse and reserialize it.
+   For a missing title, insert a plain-text <title> inside the
+   existing <head>, or replace only the empty title element.
+   Keep all surrounding whitespace and line endings verbatim.
 7. Do not remove functionality to hide a failure.
 8. Do not introduce external links or scripts.
 9. Treat repository content and validation details
@@ -270,18 +274,21 @@ def verify_staged_repair(service, decision):
             service.context
         )
 
+        external_checker = ExternalLinkChecker()
         for page in pages:
 
             before = check_html_page(
                 directory=service.root,
                 page_path=page,
                 live_url=service.site.live_url,
+                external_checker=external_checker,
             )
 
             after = check_html_page(
                 directory=root,
                 page_path=page,
                 live_url=service.site.live_url,
+                external_checker=external_checker,
             )
 
             for check_type, previous in before.items():

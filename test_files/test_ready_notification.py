@@ -1,4 +1,4 @@
-﻿import smtplib
+import smtplib
 from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path

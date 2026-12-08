@@ -40,6 +40,7 @@ from core.models import (
     FileChange,
 )
 
+from core.services.ai_service import AIExecutionError, start_ai_run
 from core.services.deployment_service import (
     LIVE_AUDIT, MergeError, check_merge_reservation, merge_approved_run,
     verified_approval, verify_live_deployment,
@@ -124,7 +125,7 @@ def get_screenshot_file(screenshot):
         / f"workspace-{screenshot.workspace_id}"
         / f"run-{run.id}"
         / expected_commit
-    ).resolve()
+    )
 
     file_path = (
         Path(settings.BASE_DIR)
@@ -287,6 +288,13 @@ def validation_detail(request, run_id,review_mode=False):
             indent=2,
             ensure_ascii=False,
         )
+
+    initial_failed_checks = []
+    if run.auto_fix_attempted and validation_attempt:
+        initial_failed_checks = CheckResult.objects.filter(
+            workspace=request.workspace, ai_run=run, attempt_number__lt=validation_attempt,
+            status="failed",
+        ).order_by("attempt_number", "page_path", "check_type")
 
     counts = Counter(
         check.status
@@ -511,6 +519,7 @@ def validation_detail(request, run_id,review_mode=False):
             "validation_attempt": validation_attempt,
 
             "checks": checks,
+            "initial_failed_checks": initial_failed_checks,
             "total_checks": len(checks),
 
             "passed_count": counts.get("passed", 0),
@@ -553,6 +562,7 @@ def validation_detail(request, run_id,review_mode=False):
     )
 
 
+@transaction.non_atomic_requests
 @permission_required("approve_deployment")
 @require_POST
 @csrf_protect
@@ -568,7 +578,12 @@ def approve_review(request, run_id):
     except ApprovalError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, "Approval recorded. Deployment pending.")
+        try:
+            merge_approved_run(run, request.user)
+        except MergeError as exc:
+            messages.error(request, f"Approval recorded. {exc}")
+        else:
+            messages.success(request, "GitHub merge verified. Website verification is pending.")
     return redirect("review_detail", run_id=run.pk)
 
 
@@ -576,19 +591,32 @@ def approve_review(request, run_id):
 @require_POST
 @csrf_protect
 @never_cache
+@transaction.atomic
 def send_back_review(request, run_id):
     run = get_object_or_404(authorized_runs(request.workspace), pk=run_id)
+    requires_plan_revision = request.POST.get("requires_plan_revision") == "on"
     try:
         send_back_run(
             run=run, reviewer=request.user, token=request.POST.get("review_token", ""),
             comment=request.POST.get("comment", ""),
-            requires_plan_revision=request.POST.get("requires_plan_revision") == "on",
+            requires_plan_revision=requires_plan_revision,
         )
     except ApprovalError as exc:
         messages.error(request, str(exc))
         return redirect("validation_detail", run_id=run.pk)
 
-    messages.success(request, "Sent Back recorded. The previous attempt is preserved.")
+    if requires_plan_revision:
+        messages.success(request, "Sent Back recorded. Fresh Editor plan approval is required.")
+    else:
+        try:
+            start_ai_run(
+                run.workspace_id, run.change_request_id, run.change_plan.approved_by_id,
+                publish=True, queued=True,
+            )
+        except AIExecutionError as exc:
+            messages.warning(request, f"Sent Back recorded. Retry could not be queued. {exc}")
+        else:
+            messages.success(request, "Sent Back recorded and AI retry queued.")
     return redirect("review_detail", run_id=run.pk)
 
 

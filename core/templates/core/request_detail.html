@@ -363,6 +363,17 @@
 
     </p>
 
+    {% if health_finding %}
+        <p>
+            <a href="{% url 'site_health_history' health_finding.site_id health_finding.health_scan_id %}">
+                Health scan #{{ health_finding.health_scan_id }}
+            </a>
+        </p>
+        {% if can_approve_health_draft %}
+            <p>Approve this draft to send it to planning. The implementation plan requires its own approval.</p>
+        {% endif %}
+        {% include 'core/health_draft_actions.html' with health_request=change_request can_approve=can_approve_health_draft can_delete=can_delete_health_draft csrf_token=csrf_token only %}
+    {% endif %}
 
     {% if can_run_ai %}
         <form method="post" action="{% url 'queue_ai' change_request.pk %}">

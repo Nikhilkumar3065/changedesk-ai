@@ -1,0 +1,158 @@
+{% extends 'core/base.html' %}
+
+{% block title %}Analytics | ChangeDesk AI{% endblock %}
+
+{% block content %}
+<style>
+    .analytics .stats-grid {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+        margin: 18px 0;
+    }
+    .analytics .dashboard-card { margin-bottom: 18px; }
+    .analytics h2 { margin-bottom: 10px; }
+    .analytics-table { overflow-x: auto; }
+    .analytics-table table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .analytics-table th, .analytics-table td {
+        text-align: left;
+        padding: 9px 12px;
+        border-bottom: 1px solid #e2e8f0;
+        overflow-wrap: anywhere;
+    }
+    .analytics-table thead { background: #f1f5f9; }
+    .analytics-table .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .analytics-table meter { width: 100%; min-width: 65px; max-width: 320px; }
+</style>
+
+<div class="analytics">
+    <h1>Analytics</h1>
+    <p class="subtitle">{{ workspace.name }}</p>
+
+    <div class="stats-grid">
+        <div class="stat-card"><h3>Total requests</h3><h2>{{ overall.total }}</h2></div>
+        <div class="stat-card"><h3>Current live requests</h3><h2>{{ overall.statuses.live }}</h2></div>
+        <div class="stat-card"><h3>Historical sent-back requests</h3><h2>{{ overall.sent_back_requests }}</h2></div>
+        <div class="stat-card"><h3>Total retries</h3><h2>{{ overall.retries }}</h2></div>
+        <div class="stat-card">
+            <h3>Average request-to-live time</h3><h2>{{ overall.live_duration|default:"N/A" }}</h2>
+            <p>{{ overall.live_count }} qualifying request{{ overall.live_count|pluralize }}</p>
+        </div>
+        <div class="stat-card">
+            <h3>Total estimated AI cost (USD)</h3>
+            <h2>{% if overall.cost is not None %}${{ overall.cost|floatformat:"6u" }}{% else %}N/A{% endif %}</h2>
+            <p>{{ overall.costed_requests }} request{{ overall.costed_requests|pluralize }} with estimates</p>
+        </div>
+    </div>
+
+    <section class="dashboard-card">
+        <h2 id="request-status">Request status distribution</h2>
+        <p>{{ overall.statuses.rolled_back }} rolled back · {{ overall.human_attention }} requiring human attention · {{ overall.draft_and_pending }} draft or plan pending</p>
+        {% if not overall.total %}<p>No change requests have been recorded for this workspace.</p>{% endif %}
+        <div class="analytics-table" tabindex="0" role="region" aria-labelledby="request-status">
+            <table>
+                <thead><tr><th scope="col">Status</th><th scope="col" class="number">Requests</th>{% if overall.total %}<th scope="col">Share of requests</th>{% endif %}</tr></thead>
+                <tbody>
+                    {% for label, count in status_distribution %}
+                        <tr>
+                            <th scope="row">{{ label }}</th><td class="number">{{ count }}</td>
+                            {% if overall.total %}
+                                <td><meter min="0" max="{{ overall.total }}" value="{{ count }}" aria-label="{{ label }} share">{{ count }} of {{ overall.total }}</meter></td>
+                            {% endif %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="dashboard-card">
+        <h2 id="website-status">Requests by website and status</h2>
+        {% if websites %}
+            <div class="analytics-table" tabindex="0" role="region" aria-labelledby="website-status">
+                <table>
+                    <thead><tr><th scope="col">Website</th><th scope="col" class="number">Total</th>
+                        {% for label, count in status_distribution %}<th scope="col">{{ label }}</th>{% endfor %}
+                    </tr></thead>
+                    <tbody>
+                        {% for site in websites %}
+                            <tr>
+                                <th scope="row">{{ site.name }}{% if site.is_active is False %} (Inactive){% endif %}</th>
+                                <td class="number">{{ site.total }}</td>
+                                {% for count in site.status_counts %}<td class="number">{{ count }}</td>{% endfor %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>No websites or unassigned requests to report.</p>
+        {% endif %}
+    </section>
+
+    <section class="dashboard-card">
+        <h2 id="website-performance">Deployment timing, Send Back, and retries</h2>
+        <p>Request-to-live time runs from request creation to the first verified live publication. A later rollback leaves that timing in history.</p>
+        <p>Workspace totals include {{ overall.sent_back_requests }} distinct request{{ overall.sent_back_requests|pluralize }} with {{ overall.send_back_decisions }} Send Back decision{{ overall.send_back_decisions|pluralize }}. {{ overall.statuses.sent_back }} currently in Sent Back.</p>
+        {% if websites %}
+            <div class="analytics-table" tabindex="0" role="region" aria-labelledby="website-performance">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Website</th><th scope="col">Average request-to-live</th>
+                        <th scope="col">Qualifying requests</th><th scope="col">Historical sent-back requests</th>
+                        <th scope="col">Send Back decisions</th><th scope="col">Currently sent back</th><th scope="col">Retries</th>
+                        <th scope="col">Estimated AI cost (USD)</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for site in websites %}
+                            <tr>
+                                <th scope="row">{{ site.name }}{% if site.is_active is False %} (Inactive){% endif %}</th>
+                                <td>{{ site.live_duration|default:"No verified deployments" }}</td><td class="number">{{ site.live_count }}</td>
+                                <td class="number">{{ site.sent_back_requests }}</td><td class="number">{{ site.send_back_decisions }}</td>
+                                <td class="number">{{ site.statuses.sent_back }}</td><td class="number">{{ site.retries }}</td>
+                                <td class="number">{% if site.cost is not None %}${{ site.cost|floatformat:"6u" }}{% else %}N/A{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>No website activity to report.</p>
+        {% endif %}
+    </section>
+
+    <section class="dashboard-card">
+        <h2 id="request-costs">Estimated AI cost per request</h2>
+        <p>
+            Average recorded estimate per request with available costs
+            {% if overall.average_cost is not None %}${{ overall.average_cost|floatformat:"6u" }} USD{% else %}N/A{% endif %}.
+            Partial estimates sum the recorded amounts.
+        </p>
+        {% if costs %}
+            <div class="analytics-table" tabindex="0" role="region" aria-labelledby="request-costs">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Request</th><th scope="col">Title</th><th scope="col">Website</th>
+                        <th scope="col">Status</th><th scope="col">AI runs</th><th scope="col">Estimated AI cost (USD)</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for row in costs %}
+                            <tr>
+                                <th scope="row">
+                                    {% if can_view_requests and row.link_allowed %}<a href="{% url 'request_detail' row.pk %}">#{{ row.pk }}</a>{% else %}#{{ row.pk }}{% endif %}
+                                </th>
+                                <td>{{ row.title }}</td><td>{{ row.website }}</td><td>{{ row.status_label }}</td><td class="number">{{ row.runs }}</td>
+                                <td>
+                                    {% if not row.runs %}No AI runs
+                                    {% elif row.cost is None %}No cost recorded
+                                    {% else %}${{ row.cost|floatformat:"6u" }}{% if row.partial %} (Partial){% endif %}{% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>No requests to report.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

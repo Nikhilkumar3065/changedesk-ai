@@ -2,9 +2,10 @@ from functools import wraps
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
-from .models import WorkspaceMember
+from .models import ChangeRequest, WorkspaceMember
 
 
 # ==========================================
@@ -135,6 +136,17 @@ def has_permission(membership, permission):
     )
 
     return permission in permissions
+
+
+def report_navigation(request):
+    return {'can_view_reports': has_permission(getattr(request, 'membership', None), 'view_reports')}
+
+
+def scoped_change_requests(workspace):
+    return ChangeRequest.objects.filter(
+        Q(site__workspace=workspace) | (Q(site__isnull=True) & ~Q(source="health_scan")),
+        workspace=workspace,
+    )
 
 
 # ==========================================

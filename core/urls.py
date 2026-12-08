@@ -18,6 +18,7 @@ urlpatterns = [
         views.home,
         name='home'
     ),
+    path('analytics/', views.analytics, name='analytics'),
 
     path(
         'signup/',
@@ -68,6 +69,12 @@ urlpatterns = [
         site_views.site_form,
         name='edit_site'
     ),
+    path('sites/<int:site_id>/health/', site_views.site_health_report, name='site_health_report'),
+    path(
+        'sites/<int:site_id>/health/scans/<int:scan_id>/',
+        site_views.site_health_report, name='site_health_history',
+    ),
+    path('sites/<int:site_id>/health/check/', site_views.site_health_check, name='site_health_check'),
 
     # Agency Settings
 
@@ -95,6 +102,10 @@ urlpatterns = [
         'requests/<int:request_id>/',
         request_views.request_detail,
         name='request_detail'
+    ),
+    path(
+        'requests/<int:request_id>/health-draft/<str:action>/',
+        request_views.health_draft_action, name='health_draft_action',
     ),
     path(
     'requests/<int:request_id>/plan-action/',

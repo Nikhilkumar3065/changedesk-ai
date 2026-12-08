@@ -1105,6 +1105,15 @@
 
     </div>
 
+    {% if initial_failed_checks %}
+        <h3>Failed checks before automatic repair</h3>
+        <ul>
+            {% for check in initial_failed_checks %}
+                <li>Attempt {{ check.attempt_number }} &middot; {{ check.page_path }} &middot; {{ check.get_check_type_display }}</li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+
     {% if repair_failure %}
 
         <p>Automatic repair {{ repair_failure.get_status_display|lower }}.</p>
@@ -1282,7 +1291,7 @@
                 <div class="validation-actions">
                     {% if can_approve %}
                     <button type="submit" class="validation-button validation-github">
-                        {% if failed_checks %}Approve with override{% else %}Approve{% endif %}
+                        {% if failed_checks %}Approve and merge with override{% else %}Approve and merge{% endif %}
                     </button>
                     {% endif %}
                     {% if can_send_back %}

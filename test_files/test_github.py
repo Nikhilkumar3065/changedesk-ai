@@ -1,154 +1,155 @@
-import os
-import requests
-from dotenv import load_dotenv
+if __name__ == "__main__":
+    import os
+    import requests
+    from dotenv import load_dotenv
 
-load_dotenv(override=True)
+    load_dotenv(override=True)
 
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
-GITHUB_OWNER = os.getenv("GITHUB_OWNER")
+    GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+    GITHUB_OWNER = os.getenv("GITHUB_OWNER")
 
-GITHUB_API_URL = "https://api.github.com"
+    GITHUB_API_URL = "https://api.github.com"
 
-if not GITHUB_TOKEN:
-    raise ValueError("GitHub token is missing.")
+    if not GITHUB_TOKEN:
+        raise ValueError("GitHub token is missing.")
 
-if not GITHUB_OWNER:
-    raise ValueError("GitHub owner is missing.")
-
-
-# GitHub authentication headers
-
-HEADERS = {
-    "Authorization": f"Bearer {GITHUB_TOKEN}",
-    "Accept": "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28"
-}
+    if not GITHUB_OWNER:
+        raise ValueError("GitHub owner is missing.")
 
 
-# Sample website repositories
+    # GitHub authentication headers
 
-REPOSITORIES = [
-    "careplus-clinic",
-    "fitzone-gym",
-    "spice-garden-restaurant"
-]
+    HEADERS = {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    }
 
 
-# Test GitHub authentication
+    # Sample website repositories
 
-print("Testing GitHub API connectivity...")
-print("-" * 50)
+    REPOSITORIES = [
+        "careplus-clinic",
+        "fitzone-gym",
+        "spice-garden-restaurant"
+    ]
 
-response = requests.get(
-    f"{GITHUB_API_URL}/user",
-    headers=HEADERS,
-    timeout=15
-)
 
-if response.status_code != 200:
-    raise RuntimeError(
-        f"GitHub authentication failed: {response.status_code}"
+    # Test GitHub authentication
+
+    print("Testing GitHub API connectivity...")
+    print("-" * 50)
+
+    response = requests.get(
+        f"{GITHUB_API_URL}/user",
+        headers=HEADERS,
+        timeout=15
     )
 
-user = response.json()
-
-print("Authentication: Successful")
-print("GitHub Username:", user["login"])
-
-
-# Test repository access
-
-passed = 0
-
-for repo in REPOSITORIES:
-
-    print("\n" + "=" * 50)
-    print("Repository:", repo)
-
-    try:
-
-        repo_url = (
-            f"{GITHUB_API_URL}/repos/"
-            f"{GITHUB_OWNER}/{repo}"
+    if response.status_code != 200:
+        raise RuntimeError(
+            f"GitHub authentication failed: {response.status_code}"
         )
 
-        response = requests.get(
-            repo_url,
-            headers=HEADERS,
-            timeout=15
-        )
+    user = response.json()
 
-        response.raise_for_status()
+    print("Authentication: Successful")
+    print("GitHub Username:", user["login"])
 
-        repository = response.json()
 
-        branch = repository["default_branch"]
+    # Test repository access
 
-        print("Repository access: Successful")
-        print("Default branch:", branch)
-        print("Public repository:", not repository["private"])
+    passed = 0
 
-        # List repository files
+    for repo in REPOSITORIES:
 
-        files_response = requests.get(
-            f"{repo_url}/contents",
-            headers=HEADERS,
-            params={"ref": branch},
-            timeout=15
-        )
+        print("\n" + "=" * 50)
+        print("Repository:", repo)
 
-        files_response.raise_for_status()
+        try:
 
-        files = files_response.json()
-
-        print("\nRepository Files:")
-
-        for file in files:
-
-            print(
-                f"  {file['type']}: {file['name']}"
+            repo_url = (
+                f"{GITHUB_API_URL}/repos/"
+                f"{GITHUB_OWNER}/{repo}"
             )
 
-        # Read homepage
+            response = requests.get(
+                repo_url,
+                headers=HEADERS,
+                timeout=15
+            )
 
-        read_response = requests.get(
-            f"{repo_url}/contents/index.html",
-            headers=HEADERS,
-            params={"ref": branch},
-            timeout=15
-        )
+            response.raise_for_status()
 
-        read_response.raise_for_status()
+            repository = response.json()
 
-        file_data = read_response.json()
+            branch = repository["default_branch"]
 
-        print("\nHomepage:", file_data["name"])
-        print("File size:", file_data["size"], "bytes")
-        print("Read access: Successful")
+            print("Repository access: Successful")
+            print("Default branch:", branch)
+            print("Public repository:", not repository["private"])
 
-        print("PASS:", repo)
+            # List repository files
 
-        passed += 1
+            files_response = requests.get(
+                f"{repo_url}/contents",
+                headers=HEADERS,
+                params={"ref": branch},
+                timeout=15
+            )
 
-    except requests.RequestException as error:
+            files_response.raise_for_status()
 
-        print("FAILED:", error)
+            files = files_response.json()
+
+            print("\nRepository Files:")
+
+            for file in files:
+
+                print(
+                    f"  {file['type']}: {file['name']}"
+                )
+
+            # Read homepage
+
+            read_response = requests.get(
+                f"{repo_url}/contents/index.html",
+                headers=HEADERS,
+                params={"ref": branch},
+                timeout=15
+            )
+
+            read_response.raise_for_status()
+
+            file_data = read_response.json()
+
+            print("\nHomepage:", file_data["name"])
+            print("File size:", file_data["size"], "bytes")
+            print("Read access: Successful")
+
+            print("PASS:", repo)
+
+            passed += 1
+
+        except requests.RequestException as error:
+
+            print("FAILED:", error)
 
 
-# Final test summary
+    # Final test summary
 
-print("\n" + "=" * 50)
-print("GITHUB API TEST SUMMARY")
-print("=" * 50)
+    print("\n" + "=" * 50)
+    print("GITHUB API TEST SUMMARY")
+    print("=" * 50)
 
-print("Total repositories:", len(REPOSITORIES))
-print("Passed:", passed)
-print("Failed:", len(REPOSITORIES) - passed)
+    print("Total repositories:", len(REPOSITORIES))
+    print("Passed:", passed)
+    print("Failed:", len(REPOSITORIES) - passed)
 
-if passed == len(REPOSITORIES):
+    if passed == len(REPOSITORIES):
 
-    print("\nPASS: All three repositories are accessible.")
+        print("\nPASS: All three repositories are accessible.")
 
-else:
+    else:
 
-    print("\nFAILED: Some repositories are inaccessible.")
+        print("\nFAILED: Some repositories are inaccessible.")

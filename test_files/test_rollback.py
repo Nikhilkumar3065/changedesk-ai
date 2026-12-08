@@ -1,4 +1,4 @@
-﻿import base64
+import base64
 from contextlib import nullcontext
 from io import BytesIO
 from unittest.mock import patch
@@ -17,7 +17,7 @@ from core.services.rollback_service import (
     CONFLICT, ROLLBACK_LIVE, ROLLBACK_PREPARED, ROLLBACK_RECONCILIATION, ROLLBACK_RESERVED,
     _blob_sha, reverse_file, rollback_change, verify_live_rollback,
 )
-from core.test_ready_notification import NotificationFixture
+from .test_ready_notification import NotificationFixture
 
 
 class ExactReversalTests(SimpleTestCase):

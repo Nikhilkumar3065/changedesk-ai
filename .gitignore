@@ -51,3 +51,4 @@ htmlcov/
 Thumbs.db
 # Temporary website preview storage
 .preview_cache/
+eval_results/

@@ -147,7 +147,13 @@ def get_tools(read_only=False, *, images=False):
     if images:
         return [*TOOLS, {
             "type": "function", "name": "replace_image",
-            "description": "Replace an approved raster target with its exact approved repository source.",
+            "description": (
+                "Replace an approved PNG target with its exact approved "
+                "repository source. Before calling this tool, you MUST "
+                "call read_file on the target image path and receive "
+                "a successful result. Listing files does not satisfy "
+                "the read-before-write requirement."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {"path": {"type": "string"}, "source": {"type": "string"}},

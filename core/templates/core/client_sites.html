@@ -168,6 +168,12 @@ Client Websites | ChangeDesk AI
 
                 {% endif %}
 
+                {% if can_view_reports %}
+                    <a href="{% url 'site_health_report' site.id %}" class="btn secondary-btn">
+                        Health Report
+                    </a>
+                {% endif %}
+
             </div>
 
         </div>

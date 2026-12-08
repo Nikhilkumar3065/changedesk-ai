@@ -505,11 +505,18 @@
                     </a>
 
                     <a href="{% url 'client_sites' %}"
-                       class="{% if request.resolver_match.url_name == 'client_sites' or request.resolver_match.url_name == 'add_site' or request.resolver_match.url_name == 'edit_site' %}active{% endif %}">
+                       class="{% if request.resolver_match.url_name == 'client_sites' or request.resolver_match.url_name == 'add_site' or request.resolver_match.url_name == 'edit_site' or request.resolver_match.url_name == 'site_health_report' or request.resolver_match.url_name == 'site_health_history' %}active{% endif %}">
 
                         Client Websites
 
                     </a>
+                    {% if can_view_reports %}
+                        <a href="{% url 'analytics' %}"
+                           {% if request.resolver_match.url_name == 'analytics' %}class="active" aria-current="page"{% endif %}>
+                            Analytics
+                        </a>
+                    {% endif %}
+
                     {% if membership.role == 'editor' %}
 
                         <a href="{% url 'request_list' %}"

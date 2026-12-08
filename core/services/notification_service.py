@@ -90,13 +90,17 @@ class LiveNotificationError(NotificationError):
 
 
 def get_notification_thread(change_request, *, ready=False):
+    if change_request.source != "email":
+        if ready:
+            raise ReadyNotificationError("missing_thread")
+        raise NotificationError("This request did not originate in a client email thread.")
     threads = EmailThread.objects.filter(
         workspace_id=change_request.workspace_id,
         change_request=change_request,
         mailbox__workspace_id=change_request.workspace_id,
     )
+    original_threads = list(threads.select_related("mailbox").order_by("id")[:2])
     if ready:
-        original_threads = list(threads.select_related("mailbox").order_by("id")[:2])
         if not original_threads:
             if change_request.source == "email" and not Mailbox.objects.filter(
                 workspace_id=change_request.workspace_id,
@@ -109,10 +113,10 @@ def get_notification_thread(change_request, *, ready=False):
         if not thread.mailbox.is_active or thread.mailbox.connection_status != "connected":
             raise ReadyNotificationError("disconnected_mailbox")
     else:
-        thread = threads.filter(
-            mailbox__is_active=True, mailbox__connection_status="connected",
-        ).select_related("mailbox").order_by("id").first()
-        if not thread:
+        if len(original_threads) != 1:
+            raise NotificationError("A unique original email thread is required.")
+        thread = original_threads[0]
+        if not thread.mailbox.is_active or thread.mailbox.connection_status != "connected":
             raise NotificationError("No connected email thread found.")
     return thread
 
@@ -125,11 +129,13 @@ def get_thread_reply(change_request, thread, *, ready=False, include_sent_reply=
         direction="incoming",
         sender__iexact=thread.sender_email,
     )
-    if ready:
-        if len(extract_message_ids(thread.original_message_id)) != 1 or not incoming.filter(
-            message_id=thread.original_message_id,
-        ).exists():
+    if extract_message_ids(thread.original_message_id) != [thread.original_message_id] or not incoming.filter(
+        message_id=thread.original_message_id,
+    ).exists():
+        if ready:
             raise ReadyNotificationError("invalid_thread")
+        raise NotificationError("Original client email not found.")
+    if ready:
         try:
             validate_email(thread.sender_email)
         except ValidationError:
@@ -237,7 +243,7 @@ def deliver_thread_message(outgoing, body):
 
 
 def record_thread_delivery(outgoing, outcome, previous_message_id):
-    if outcome == "smtp_uncertain" and outgoing.notification_type in {"ready", "live"}:
+    if outcome == "smtp_uncertain":
         return
     outgoing.delivery_status = "sent" if outcome == "sent" else "failed"
     outgoing.save(update_fields=["delivery_status"])
@@ -271,7 +277,7 @@ def send_thread_notification(change_request, notification_type, body):
 
     outcome = deliver_thread_message(outgoing, body)
     with transaction.atomic():
-        record_thread_delivery(outgoing, outcome, parent.message_id)
+        record_thread_delivery(outgoing, outcome, thread.latest_message_id)
     if outcome != "sent":
         raise NotificationError("Email delivery could not be confirmed.")
     return "sent"

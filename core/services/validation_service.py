@@ -9,6 +9,7 @@ from core.models import (
     ClientSite,
     CheckResult,
 )
+from core.services.external_links import ExternalLinkChecker, display_url
 
 from core.services.preview_service import (
     create_website_snapshots,
@@ -199,9 +200,12 @@ def check_broken_links(
     directory,
     page_path,
     live_url,
+    *,
+    external_checker=None,
 ):
 
     root = Path(directory).resolve()
+    external_checker = external_checker if external_checker is not None else ExternalLinkChecker()
 
     site_url = live_url.rstrip("/") + "/"
 
@@ -217,6 +221,7 @@ def check_broken_links(
 
     broken_links = []
     skipped_links = []
+    unverified_links = []
     checked_links = 0
 
     try:
@@ -288,46 +293,45 @@ def check_broken_links(
 
             broken_links.append({
                 **link,
+                "href": display_url(href),
                 "reason": "Invalid URL",
-            })
-
-            continue
-
-        # Never contact external servers.
-
-        if (
-            resolved.scheme.lower()
-            not in {"http", "https"}
-            or resolved.netloc.lower()
-            != site_parts.netloc.lower()
-        ):
-
-            skipped_links.append({
-                **link,
-                "reason": "External link not checked",
             })
 
             continue
 
         decoded_path = unquote(resolved.path)
 
+        if resolved.scheme.lower() not in {"http", "https"}:
+
+            skipped_links.append({
+                **link,
+                "href": display_url(href),
+                "reason": "Unsupported or non-web link",
+            })
+
+            continue
+
+        if (
+            resolved.netloc.lower() != site_parts.netloc.lower()
+            or ((original.scheme or original.netloc) and not decoded_path.startswith(site_prefix))
+        ):
+            status, reason = external_checker.check(resolved_url)
+            detail = {**link, "href": display_url(resolved_url), "external": True, "status": status, "reason": reason}
+            if status in {"passed", "broken"}:
+                checked_links += 1
+            if status == "broken":
+                broken_links.append(detail)
+            elif status != "passed":
+                unverified_links.append(detail)
+            continue
+
         if not decoded_path.startswith(site_prefix):
 
-            if original.scheme or original.netloc:
-
-                skipped_links.append({
-                    **link,
-                    "reason": "Outside registered website",
-                })
-
-            else:
-
-                checked_links += 1
-
-                broken_links.append({
-                    **link,
-                    "reason": "Link points outside website root",
-                })
+            checked_links += 1
+            broken_links.append({
+                **link,
+                "reason": "Link points outside website root",
+            })
 
             continue
 
@@ -423,16 +427,15 @@ def check_broken_links(
                     "reason": f"Anchor not found: #{fragment}",
                 })
 
+    status = "failed" if broken_links else "warning" if unverified_links else "passed"
+    message = "Broken links detected." if broken_links else "All inspected links passed."
+    if unverified_links:
+        notice = f"{len(unverified_links)} external link(s) blocked or unverified."
+        message = f"{message} {notice}" if broken_links else notice
     return {
-        "status": (
-            "failed" if broken_links else "passed"
-        ),
+        "status": status,
         "details": {
-            "message": (
-                "Broken internal links detected."
-                if broken_links
-                else "All inspected internal links passed."
-            ),
+            "message": message,
             "page_path": page_path,
             "total_links": len(parser.links),
             "checked_links": checked_links,
@@ -440,6 +443,7 @@ def check_broken_links(
             "skipped_link_count": len(skipped_links),
             "broken_links": broken_links,
             "skipped_links": skipped_links,
+            "unverified_links": unverified_links,
         },
     }
 
@@ -498,13 +502,14 @@ def run_broken_link_checks(
             )
 
         results = []
-
+        external_checker = ExternalLinkChecker()
         for page in pages:
 
             result = check_broken_links(
                 directory=snapshots["after_directory"],
                 page_path=page,
                 live_url=site.live_url,
+                external_checker=external_checker,
             )
 
             result["details"]["commit_sha"] = (
@@ -565,7 +570,7 @@ def run_broken_link_checks(
 # Image alt and availability validation
 # ==========================================
 
-def check_images(directory, page_path, live_url):
+def check_images(directory, page_path, live_url, *, max_image_size_bytes=None):
 
     root = Path(directory).resolve()
 
@@ -617,6 +622,7 @@ def check_images(directory, page_path, live_url):
     missing_alt = []
     missing_images = []
     skipped_images = []
+    large_images = []
 
     checked_images = 0
     empty_alt_count = 0
@@ -809,19 +815,25 @@ def check_images(directory, page_path, live_url):
 
             continue
 
-        if target.stat().st_size == 0:
+        size_bytes = target.stat().st_size
+        if size_bytes == 0:
 
             missing_images.append({
                 **image_info,
                 "target": relative_path,
                 "reason": "Image file is empty",
             })
+        if max_image_size_bytes is not None and size_bytes > max_image_size_bytes:
+            large_images.append({
+                "target": target.relative_to(root).as_posix(),
+                "size_bytes": size_bytes,
+            })
 
     # ======================================
     # Prepare validation results
     # ======================================
 
-    return {
+    results = {
 
         "missing_alt": {
 
@@ -885,6 +897,18 @@ def check_images(directory, page_path, live_url):
             },
         },
     }
+
+
+    if max_image_size_bytes is not None:
+        results["large_image"] = {
+            "status": "failed" if large_images else "passed",
+            "details": {
+                "page_path": page_path,
+                "max_image_size_bytes": max_image_size_bytes,
+                "large_images": large_images,
+            },
+        }
+    return results
 
 
 # ==========================================
@@ -1092,6 +1116,9 @@ def check_html_page(
     directory,
     page_path,
     live_url,
+    *,
+    max_image_size_bytes=None,
+    external_checker=None,
 ):
 
     results = {}
@@ -1102,6 +1129,7 @@ def check_html_page(
         directory=directory,
         page_path=page_path,
         live_url=live_url,
+        external_checker=external_checker,
     )
 
     # 2. Missing alt attributes
@@ -1112,6 +1140,7 @@ def check_html_page(
             directory=directory,
             page_path=page_path,
             live_url=live_url,
+            max_image_size_bytes=max_image_size_bytes,
         )
     )
 
@@ -1161,13 +1190,14 @@ def run_html_checks(
             )
 
         results = []
-
+        external_checker = ExternalLinkChecker()
         for page in pages:
 
             page_results = check_html_page(
                 directory=snapshots["after_directory"],
                 page_path=page,
                 live_url=site.live_url,
+                external_checker=external_checker,
             )
 
             for check_type, result in page_results.items():

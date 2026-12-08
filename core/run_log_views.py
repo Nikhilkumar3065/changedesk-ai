@@ -2,11 +2,10 @@ from django.shortcuts import render, get_object_or_404
 from django.http import Http404
 from django.views.decorators.http import require_http_methods
 
-from .permissions import permission_required
+from .permissions import permission_required, scoped_change_requests
 from .services.notification_service import live_notification_status
 
 from .models import (
-    ChangeRequest,
     AIRun,
     ToolCallLog,
     FileChange,
@@ -23,7 +22,7 @@ def run_log(request, request_id):
 
     change_request = get_object_or_404(
 
-        ChangeRequest.objects.select_related("site"),
+        scoped_change_requests(request.workspace).select_related("site"),
 
         pk=request_id,
 

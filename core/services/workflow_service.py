@@ -3,11 +3,14 @@ from django.db import connection, transaction
 from django.db.models import Exists, F, Max, OuterRef, Q
 from django.utils import timezone
 
-from core.models import AIRun, ChangeRequest, CheckResult, Deployment, Mailbox, ToolCallLog
+from core.models import AIRun, ChangeRequest, CheckResult, ClientSite, Deployment, HealthScan, Mailbox, ToolCallLog
 from core.services.ai_service import execute_reserved_ai_run
 from core.services.clarification_service import process_clarification_reply, send_clarification
 from core.services.email_service import is_website_change_email, sync_mailbox
 from core.services.github_service import GitHubSecurityError
+from core.services.health_service import (
+    HEALTH_SCAN_INTERVAL, HealthScanError, execute_health_scan, reserve_health_scan,
+)
 from core.services.identification_service import identify_request
 from core.services.notification_service import (
     NotificationError, notification_messages, send_live_notification, send_ready_notification, send_received_notification,
@@ -94,6 +97,40 @@ def process_execution(*, workspace_id=None, request_id=None):
         execute_reserved_ai_run(run, editor_id, publish=True)
         return run.pk
     return None
+
+
+def schedule_health_scans(*, after_site_id=0, limit=10):
+    """Consider a bounded batch of due sites and return the next cursor."""
+    scans = HealthScan.objects.filter(site_id=OuterRef("pk"))
+    active = scans.filter(status__in=("pending", "running"))
+    recent = scans.filter(
+        workspace_id=OuterRef("workspace_id"), status__in=("completed", "failed"),
+        completed_at__gt=timezone.now() - HEALTH_SCAN_INTERVAL,
+    )
+    sites = list(ClientSite.objects.filter(
+        ~Exists(active), ~Exists(recent), pk__gt=after_site_id, is_active=True,
+    ).order_by("pk").values_list("pk", "workspace_id")[:limit])
+    for site_id, workspace_id in sites:
+        try:
+            reserve_health_scan(workspace_id, site_id, trigger_type="scheduled")
+        except HealthScanError:
+            # Authorization may be unavailable, or another reservation may have won.
+            continue
+    return sites[-1][0] if len(sites) == limit else 0
+
+
+def process_health_scan():
+    """Process at most one pending scan, with the same claim for either trigger."""
+    pending = HealthScan.objects.filter(
+        status="pending", workspace_id=F("site__workspace_id"),
+    ).order_by("pk").values_list("pk", "workspace_id").first()
+    if pending:
+        scan_id, workspace_id = pending
+        try:
+            execute_health_scan(workspace_id, scan_id)
+        except HealthScanError:
+            # Execution records failures. A competing claim already owns its scan.
+            pass
 
 
 def process_validation(*, workspace_id=None, run_id=None):

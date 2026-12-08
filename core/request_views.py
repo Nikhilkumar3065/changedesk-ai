@@ -1,11 +1,14 @@
 from django.contrib import messages
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.decorators.csrf import csrf_protect
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from .models import AIRun, ChangeRequest, ClientSite, ChangePlan, Deployment, ToolCallLog
-from .permissions import has_permission, permission_required
+from .permissions import has_permission, permission_required, scoped_change_requests
 from .services.deployment_service import LIVE_AUDIT, MergeError
+from .services.health_draft_service import (
+    HealthDraftError, actionable_health_drafts, decide_health_draft, scoped_draft_findings,
+)
 from .services.rollback_service import (
     ROLLBACK_PREPARED, ROLLBACK_RESERVED, rollback_eligibility, scoped_deployments,
 )
@@ -18,6 +21,7 @@ from django.utils import timezone
 
 from .services.planning_service import (
     generate_change_plan,
+    is_allowed_path,
     PlanningError,
     save_plan,
 )
@@ -89,9 +93,7 @@ def request_list(request):
 
     workspace = request.workspace
 
-    change_requests = ChangeRequest.objects.filter(
-        workspace=workspace
-    ).select_related(
+    change_requests = scoped_change_requests(workspace).select_related(
         'site',
         'created_by'
     ).order_by('-created_at')
@@ -216,7 +218,7 @@ def request_detail(request, request_id):
 
     change_request = get_object_or_404(
 
-        ChangeRequest.objects.select_related(
+        scoped_change_requests(request.workspace).select_related(
 
             'site',
 
@@ -230,6 +232,20 @@ def request_detail(request, request_id):
 
     )
 
+    health_finding = None
+    can_delete_health_draft = False
+    if (
+        change_request.source == "health_scan" and change_request.site_id
+        and change_request.site.workspace_id == request.workspace.pk
+    ):
+        findings = scoped_draft_findings(change_request)
+        health_finding = findings.order_by("pk").first()
+        can_delete_health_draft = (
+            has_permission(request.membership, "manage_health_drafts")
+            and health_finding
+            and actionable_health_drafts(ChangeRequest.objects.filter(pk=request_id)).exists()
+        )
+
     latest_plan = ChangePlan.objects.filter(
 
         workspace=request.workspace,
@@ -241,7 +257,9 @@ def request_detail(request, request_id):
         '-version_number'
 
     ).first()
-    latest_run = change_request.ai_runs.filter(workspace=request.workspace).order_by("-attempt_number", "-pk").first()
+    latest_run = change_request.ai_runs.filter(
+        workspace=request.workspace, change_plan__workspace=request.workspace, change_plan__change_request=change_request,
+    ).order_by("-attempt_number", "-pk").first()
     can_run_ai = (
         has_permission(request.membership, "run_ai") and change_request.site
         and change_request.site.is_active and change_request.site.workspace_id == request.workspace.pk
@@ -326,6 +344,12 @@ def request_detail(request, request_id):
         {
 
             'change_request': change_request,
+            'health_finding': health_finding,
+            'can_delete_health_draft': can_delete_health_draft,
+            'can_approve_health_draft': (
+                can_delete_health_draft and change_request.site.is_active
+                and is_allowed_path(change_request.target_page)
+            ),
 
             'latest_plan': latest_plan,
             'latest_run': latest_run,
@@ -371,7 +395,7 @@ def request_detail(request, request_id):
 @require_http_methods(["POST"])
 @csrf_protect
 def queue_ai(request, request_id):
-    change = get_object_or_404(ChangeRequest, pk=request_id, workspace=request.workspace)
+    change = get_object_or_404(scoped_change_requests(request.workspace), pk=request_id)
     try:
         start_ai_run(request.workspace.pk, change.pk, request.user.pk, publish=True, queued=True)
     except AIExecutionError as error:
@@ -382,6 +406,30 @@ def queue_ai(request, request_id):
 # ==========================================
 # Editor Plan Approval Actions
 # ==========================================
+
+@permission_required('manage_health_drafts')
+@require_POST
+@csrf_protect
+def health_draft_action(request, request_id, action):
+    change = get_object_or_404(
+        ChangeRequest, pk=request_id, workspace=request.workspace, site__workspace=request.workspace,
+    )
+    if action == "delete" and request.POST.get("confirm_delete") != "1":
+        messages.error(request, "Confirm deletion before deleting the health draft.")
+        return redirect("request_detail", request_id=request_id)
+    try:
+        decide_health_draft(
+            request.workspace.pk, change.site_id, change.pk, editor_id=request.user.pk, action=action,
+        )
+    except HealthDraftError as error:
+        messages.error(request, str(error))
+        return redirect("request_detail", request_id=request_id)
+    if action == "delete":
+        messages.success(request, f"Health draft #{request_id} deleted. Its health findings were preserved.")
+        return redirect("site_health_report", site_id=change.site_id)
+    messages.success(request, "Health draft approved and moved to Plan Pending.")
+    return redirect("request_detail", request_id=request_id)
+
 
 @permission_required('approve_plan')
 @require_http_methods(['POST'])
@@ -415,7 +463,7 @@ def plan_action(request, request_id):
 
         change_request = get_object_or_404(
 
-            ChangeRequest.objects.select_for_update(),
+            scoped_change_requests(request.workspace).select_for_update(of=("self",)),
 
             pk=request_id,
 

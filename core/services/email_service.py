@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from core.encryption import decrypt_credential
@@ -298,6 +299,8 @@ def save_incoming_email(
             )
 
             parent_message = EmailMessage.objects.filter(
+                Q(thread__change_request__isnull=True)
+                | Q(thread__change_request__workspace=workspace),
 
                 workspace=workspace,
 
@@ -306,6 +309,8 @@ def save_incoming_email(
                 message_id__in=parent_ids,
 
                 thread__workspace=workspace,
+
+                thread__mailbox=mailbox,
 
                 thread__sender_email__iexact=data["sender"]
 

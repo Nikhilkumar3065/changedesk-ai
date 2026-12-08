@@ -113,7 +113,7 @@ def verify_screenshot_files(screenshots):
             / f"workspace-{screenshot.workspace_id}"
             / f"run-{screenshot.ai_run_id}"
             / screenshot.commit_sha
-        ).resolve()
+        )
 
         file = (
             Path(settings.BASE_DIR)

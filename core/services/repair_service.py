@@ -98,10 +98,14 @@ def evaluate_repair_eligibility(
         }
 
     if any(
-        check.status not in {
-            "passed",
-            "failed",
-        }
+        check.status not in {"passed", "failed"}
+        or (
+            check.check_type == "broken_link"
+            and (
+                check.details.get("unverified_links")
+                or any(link.get("external") for link in check.details.get("broken_links", []))
+            )
+        )
         for check in checks
     ):
 

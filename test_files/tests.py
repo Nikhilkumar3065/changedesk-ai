@@ -6,14 +6,14 @@ from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import (
+from core.models import (
     Workspace,
     WorkspaceMember,
     ClientSite,
     Invitation,
 )
 
-from .team_views import hash_token
+from core.team_views import hash_token
 
 
 class WorkspaceSecurityTests(TestCase):
@@ -701,3 +701,51 @@ class WorkspaceSecurityTests(TestCase):
                 user=self.admin_b
             ).exists()
         )
+
+
+class AgencySignupTests(TestCase):
+    def setUp(self):
+        self.url = reverse("signup")
+        self.data = {
+            "workspace_name": "Independent Agency", "username": "independent-agency",
+            "email": "admin@example.test", "password1": "A-strong-test-passphrase-927",
+            "password2": "A-strong-test-passphrase-927",
+        }
+        self.existing = Workspace.objects.create(name="Existing Agency", slug="existing-agency")
+        owner = User.objects.create_user(username="existing-owner")
+        ClientSite.objects.create(workspace=self.existing, created_by=owner, site_name="Private Client Marker")
+
+    def test_signup_creates_active_admin_and_isolates_existing_clients(self):
+        client = Client(enforce_csrf_checks=True)
+        self.assertTemplateUsed(client.get(self.url), "core/signup.html")
+        self.assertEqual(client.post(self.url, self.data).status_code, 403)
+        response = client.post(self.url, {**self.data, "csrfmiddlewaretoken": client.cookies["csrftoken"].value})
+        self.assertRedirects(response, reverse("home"))
+        user = User.objects.get(username=self.data["username"])
+        member = WorkspaceMember.objects.get(user=user)
+        self.assertEqual((member.role, member.is_active), ("admin", True))
+        self.assertEqual(member.workspace.name, self.data["workspace_name"])
+        self.assertNotEqual(member.workspace_id, self.existing.pk)
+        self.assertEqual(client.session["active_workspace_id"], member.workspace_id)
+        self.assertNotContains(client.get(reverse("home")), "Private Client Marker")
+
+    def test_invalid_and_duplicate_usernames_show_form_errors(self):
+        User.objects.create_user(username=self.data["username"])
+        response = self.client.post(self.url, {**self.data, "email": "invalid", "password2": "mismatch"})
+        self.assertContains(response, "A user with that username already exists.")
+        self.assertContains(response, "Enter a valid email address.")
+        self.assertContains(response, "The two password fields")
+        self.assertEqual(Workspace.objects.count(), 1)
+        self.assertFalse(WorkspaceMember.objects.exists())
+
+    def test_signup_rolls_back_user_and_workspace_when_membership_creation_fails(self):
+        from unittest.mock import patch
+
+        from django.db import IntegrityError
+
+        with patch("core.views.WorkspaceMember.objects.create", side_effect=IntegrityError):
+            response = self.client.post(self.url, self.data)
+        self.assertContains(response, "The agency could not be created.")
+        self.assertFalse(User.objects.filter(username=self.data["username"]).exists())
+        self.assertEqual(Workspace.objects.count(), 1)
+        self.assertNotIn("active_workspace_id", self.client.session)

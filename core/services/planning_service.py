@@ -4,12 +4,11 @@ import json
 import base64
 
 from urllib.parse import quote
-from pathlib import PurePosixPath
 
 from google import genai
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import F, Max
 
 from core.models import (
     AIRun,
@@ -21,11 +20,12 @@ from core.models import (
 )
 
 from core.encryption import decrypt_credential
-from core.services.image_assets import IMAGE_FORMATS, image_format, image_replacements
+from core.services.image_assets import image_format, image_replacements
+from core.services.repository_paths import is_allowed_path
 
 from core.services.identification_service import (
     github_get,
-    ALLOWED_REPOSITORIES,
+    registered_repository_allowed,
 )
 
 from core.services.notification_service import (
@@ -40,54 +40,8 @@ MODEL_NAME = os.getenv(
 
 GITHUB_API = "https://api.github.com"
 
-ALLOWED_EXTENSIONS = {
-    ".html",
-    ".css",
-    ".js",
-} | IMAGE_FORMATS.keys()
-
-
 class PlanningError(Exception):
     pass
-
-
-# ==========================================
-# Validate repository file paths
-# ==========================================
-
-def is_allowed_path(path):
-
-    if not isinstance(path, str):
-
-        return False
-
-    if (
-        not path
-        or path.startswith("/")
-        or "\\" in path
-        or ":" in path
-        or any(ord(character) < 32 for character in path)
-        or "\x00" in path
-        or len(path) > 500
-    ):
-
-        return False
-
-    parts = path.split("/")
-
-    if any(
-        not part
-        or part in (".", "..")
-        or part.startswith(".")
-        for part in parts
-    ):
-
-        return False
-
-    return (
-        PurePosixPath(path).suffix.lower()
-        in ALLOWED_EXTENSIONS
-    )
 
 
 # ==========================================
@@ -142,6 +96,7 @@ def get_request_context(change_request):
         thread__workspace_id=change_request.workspace_id,
 
         thread__change_request=change_request,
+        thread__mailbox_id=F("mailbox_id"),
 
         mailbox__workspace_id=change_request.workspace_id,
 
@@ -216,14 +171,7 @@ def get_planning_files(change_request):
             "Authorized website not found."
         )
 
-    if (
-
-        site.github_owner.lower() != "nikhilkumar3065"
-
-        or site.github_repo.lower()
-        not in ALLOWED_REPOSITORIES
-
-    ):
+    if not registered_repository_allowed(site):
 
         raise PlanningError(
             "Repository is not authorized."
@@ -397,18 +345,6 @@ def ask_gemini_for_plan(
     website_files
 ):
 
-    api_key = os.getenv("GEMINI_API_KEY")
-
-    if not api_key:
-
-        raise PlanningError(
-            "Gemini API key is missing."
-        )
-
-    client = genai.Client(
-        api_key=api_key
-    )
-
     request_data = {
 
         "request_id": change_request.pk,
@@ -436,6 +372,18 @@ def ask_gemini_for_plan(
         review, audit = sent_back_source(change_request, previous)
         if review and audit:
             request_data["reviewer_feedback_for_editor_review"] = review.comment
+
+    return request_gemini_plan(request_data)
+
+
+def request_gemini_plan(request_data, *, model_name=MODEL_NAME, observe_usage=None, output_budget=None, http_options=None):
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+
+        raise PlanningError(
+            "Gemini API key is missing."
+        )
 
     prompt = """
 You are ChangeDesk AI's website change planner.
@@ -471,12 +419,34 @@ RULES:
 10. Return clarification_required if the requested
     modification is still unclear.
 
-11. For an explicit image replacement, use only an existing compatible raster
-    source from website_files. Include the image target in target_files and a
-    separate instruction exactly "IMAGE_REPLACEMENT: target/path.png <- source/path.png".
-    Keep the source out of target_files. If no authorized source is specified,
-    request clarification. Never invent or download image bytes.
+11. For an explicitly requested PNG image replacement:
+    a. Replace the actual target image bytes, not the HTML image reference.
+    b. Use only an existing compatible PNG source from website_files.
+    c. Include the destination PNG in target_files.
+    d. Never include the source PNG in target_files.
+    e. Keep the identified HTML page in target_pages only,
+       unless a separate HTML modification is explicitly requested.
+    f. Preserve the destination filename and existing HTML references.
+    g. Include an instruction using exactly this syntax:
+       IMAGE_REPLACEMENT: target/path.png <- source/path.png
+    h. If no authorized source is specified, request clarification.
+       Never invent or download image bytes.
 
+Example of a valid image-only replacement plan:
+
+{
+    "result": "plan_ready",
+    "summary": "Replace the existing banner image",
+    "target_pages": ["example.html"],
+    "target_files": ["assets/images/old.png"],
+    "planned_changes": [
+        "IMAGE_REPLACEMENT: assets/images/old.png <- assets/images/new.png",
+        "Preserve all unrelated files and content"
+    ]
+}
+
+The example paths are illustrative. Always use the actual paths
+from the supplied request and website_files.
 Return only valid JSON using this structure:
 
 {
@@ -514,8 +484,16 @@ Analyze the following website and request data:
 
     )
 
+    parameters = {"model": model_name, "input": prompt, "timeout": 30}
+    if output_budget is not None:
+        parameters["generation_config"] = {"max_output_tokens": output_budget(len(prompt.encode("utf-8")))}
+
+    client_options = {"http_options": http_options} if http_options is not None else {}
+    client = genai.Client(api_key=api_key, **client_options)
     try:
-        interaction = client.interactions.create(model=MODEL_NAME, input=prompt, timeout=30)
+        interaction = client.interactions.create(**parameters)
+        if observe_usage is not None:
+            observe_usage(interaction)
     finally:
         client.close()
 

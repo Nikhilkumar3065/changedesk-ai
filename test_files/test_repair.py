@@ -12,7 +12,7 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 
 from core.models import AIRun, ChangePlan, ChangeRequest, ClientSite, Workspace, WorkspaceMember
-from core.services.github_service import GitHubServiceError
+from core.services.github_service import GitHubSecurityError, GitHubServiceError
 from core.services.repair_execution import reserve_repair_attempt, verify_staged_repair
 from core.services.repair_github_service import RepairGitHubService
 from core.services.repair_publish_service import publish_repair_commit
@@ -153,6 +153,124 @@ class RepairWorkflowTests(TestCase):
             "head_commit_sha": self.ai_run.head_commit_sha,
         }
         self.service = SimpleNamespace(plan=self.ai_run.change_plan)
+
+    def exercise_repair_workflow(self, *, remaining_failure=False, unauthorized=False):
+        from contextlib import ExitStack
+
+        from django.test import override_settings
+        from django.urls import reverse
+
+        from core.models import AIExecutionSettings, CheckResult, FileChange, Screenshot
+        from core.services.validation_status import run_final_validation
+
+        run = self.ai_run
+        change = run.change_request
+        site = change.site
+        page = "membership.html"
+        old_head, new_head = run.head_commit_sha, "c" * 40
+        context = {
+            "workspace_id": run.workspace_id, "request_id": change.pk, "run_id": run.pk,
+            "site_id": site.pk, "site_name": site.site_name, "owner": site.github_owner,
+            "repository": site.github_repo, "base_branch": site.github_branch,
+            "base_commit_sha": run.base_commit_sha, "pull_request_number": run.pull_request_number,
+            "ai_branch": f"ai/change-{change.pk}", "pull_request_url": "",
+            "target_pages": [page], "changed_files": [page],
+        }
+        run.execution_limits["max_auto_fix_attempts"] = 1
+        run.save(update_fields=["execution_limits"])
+        AIExecutionSettings.objects.create(workspace_id=run.workspace_id, max_auto_fix_attempts=1)
+        FileChange.objects.create(workspace_id=run.workspace_id, ai_run=run, file_path=page, change_type="modified")
+
+        with TemporaryDirectory() as temp, ExitStack() as stack:
+            root = Path(temp)
+            stack.enter_context(override_settings(BASE_DIR=root))
+            snapshots = {}
+            for head in (old_head, new_head):
+                snapshots[head] = root / head
+                snapshots[head].mkdir()
+                (snapshots[head] / "logo.png").write_bytes(b"existing asset")
+            initial = StagedTitleRepairTests.original
+            if remaining_failure:
+                initial = initial.replace("</body>", '<img src="logo.png"></body>')
+            (snapshots[old_head] / page).write_bytes(initial.encode())
+            repaired = initial.replace("</head>", "<title>Membership</title></head>")
+
+            def current_context(*args, **kwargs):
+                sha = AIRun.objects.get(pk=run.pk).head_commit_sha
+                return {**context, "head_commit_sha": sha}
+
+            def snapshot(**kwargs):
+                info = current_context()
+                return nullcontext({"context": info, "after_directory": snapshots[info["head_commit_sha"]]})
+
+            def capture(**kwargs):
+                sha = current_context()["head_commit_sha"]
+                results = []
+                for kind, commit in (("before", run.base_commit_sha), ("after", sha)):
+                    path = Path("screenshots") / f"workspace-{run.workspace_id}" / f"run-{run.pk}" / commit / "page.png"
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_bytes(b"\x89PNG\r\n\x1a\nfixture")
+                    shot, _ = Screenshot.objects.get_or_create(
+                        workspace_id=run.workspace_id, ai_run=run, page_path=page, screenshot_type=kind,
+                        commit_sha=commit, defaults={"storage_path": path.as_posix()},
+                    )
+                    results.append(shot)
+                return results
+
+            def gemini(*, service, repair_prompt, **kwargs):
+                self.assertIn('"check_type": "missing_title"', repair_prompt)
+                self.assertIn(page, repair_prompt)
+                self.assertEqual(service.read_file(page), initial)
+                update = repaired.replace("999/-", "899/-") if unauthorized else repaired
+                service.write_file(page, update)
+
+            def publish(*, service, **kwargs):
+                self.assertEqual(service.build_commit_input()["expectedHeadOid"], old_head)
+                (snapshots[new_head] / page).write_bytes(service.get_staged_files()[page].encode())
+                return new_head
+
+            for module in ("validation_workflow", "validation_status", "repair_service"):
+                stack.enter_context(patch(f"core.services.{module}.build_validation_context", side_effect=current_context))
+            for module in ("validation_service", "repair_github_service"):
+                stack.enter_context(patch(f"core.services.{module}.create_website_snapshots", side_effect=snapshot))
+            stack.enter_context(patch("core.services.validation_workflow.run_screenshot_capture", side_effect=capture))
+            model = stack.enter_context(patch("core.services.repair_execution.execute_gemini", side_effect=gemini))
+            publisher = stack.enter_context(patch("core.services.repair_execution.publish_repair_commit", side_effect=publish))
+            stack.enter_context(patch("core.services.repair_execution.verify_published_repair", return_value=[
+                {"filename": page, "patch": "+<title>Membership</title>", "additions": 1, "deletions": 0},
+            ]))
+            result = run_final_validation(run.workspace_id, run.pk)
+            run.refresh_from_db()
+            change.refresh_from_db()
+            model.assert_called_once()
+            self.assertTrue(run.auto_fix_attempted)
+            self.assertEqual(CheckResult.objects.get(ai_run=run, attempt_number=1, check_type="missing_title").status, "failed")
+            audit = run.tool_calls.get(tool_name="automatic_repair")
+            self.client.force_login(self.editor)
+            if unauthorized:
+                publisher.assert_not_called()
+                self.assertEqual((change.status, run.head_commit_sha), ("needs_human", old_head))
+                self.assertTrue(result["security_blocked"])
+                self.assertEqual(audit.arguments["reason_code"], "unrelated_html_changes")
+                return
+            publisher.assert_called_once()
+            self.assertEqual((run.head_commit_sha, result["attempt_number"]), (new_head, 2))
+            self.assertEqual(CheckResult.objects.get(ai_run=run, attempt_number=2, check_type="missing_title").status, "passed")
+            self.assertEqual(change.status, "needs_human" if remaining_failure else "needs_human_review")
+            self.assertEqual(audit.status, "failed" if remaining_failure else "success")
+            report = self.client.get(reverse("validation_detail", args=[run.pk]))
+            self.assertContains(report, "Failed checks before automatic repair")
+            self.assertContains(report, "Automatic Repair Attempted")
+            self.assertContains(self.client.get(reverse("run_log", args=[change.pk])), audit.result_summary)
+
+    def test_title_repair_revalidates_and_reaches_human_review(self):
+        self.exercise_repair_workflow()
+
+    def test_partial_repair_revalidates_and_needs_human(self):
+        self.exercise_repair_workflow(remaining_failure=True)
+
+    def test_unrelated_repair_changes_are_blocked_before_publication(self):
+        self.exercise_repair_workflow(unauthorized=True)
 
     def test_reservation_cannot_be_consumed_twice(self):
         reserve_repair_attempt(self.service, self.decision)
