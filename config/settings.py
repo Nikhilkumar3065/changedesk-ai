@@ -1,5 +1,7 @@
 import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 
@@ -8,6 +10,11 @@ from dotenv import load_dotenv
 # ==========================================
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Use platform-provided flags for the HTTPS proxy trust decision.
+VERCEL_PRODUCTION = (
+    os.getenv("VERCEL") == "1" and os.getenv("VERCEL_ENV") == "production"
+)
 
 load_dotenv(BASE_DIR / ".env")
 
@@ -18,7 +25,7 @@ load_dotenv(BASE_DIR / ".env")
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 
-DEBUG = os.getenv(
+DEBUG = not VERCEL_PRODUCTION and os.getenv(
     "DJANGO_DEBUG", "False"
 ).lower() == "true"
 
@@ -26,10 +33,18 @@ ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv(
         "DJANGO_ALLOWED_HOSTS",
-        "localhost,127.0.0.1"
+        "" if VERCEL_PRODUCTION else "localhost,127.0.0.1"
     ).split(",")
     if host.strip()
 ]
+
+if VERCEL_PRODUCTION and (
+    not ALLOWED_HOSTS
+    or any("*" in host or host.startswith(".") for host in ALLOWED_HOSTS)
+):
+    raise ImproperlyConfigured(
+        "Set DJANGO_ALLOWED_HOSTS to explicit hostnames for Vercel production."
+    )
 
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
@@ -259,6 +274,9 @@ CSRF_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
 
 SECURE_SSL_REDIRECT = not DEBUG
+SECURE_PROXY_SSL_HEADER = (
+    ("HTTP_X_FORWARDED_PROTO", "https") if VERCEL_PRODUCTION else None
+)
 
 X_FRAME_OPTIONS = 'DENY'
 
