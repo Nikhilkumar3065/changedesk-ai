@@ -10,6 +10,7 @@ from core.encryption import (
     encrypt_credential,
     decrypt_credential,
     CredentialEncryptionError,
+    log_credential_key_diagnostics,
 )
 
 
@@ -196,3 +197,29 @@ class CredentialEncryptionTests(SimpleTestCase):
         with self.assertRaises(CredentialEncryptionError):
 
             decrypt_credential(tampered)
+
+
+    def test_preview_key_diagnostics_are_opt_in_and_report_only_metadata(self):
+        with patch.dict(os.environ, {"CHANGEDESK_CREDENTIAL_DIAGNOSTICS": "0"}):
+            with self.assertNoLogs("core.encryption", level="WARNING"):
+                log_credential_key_diagnostics()
+
+        with patch.dict(os.environ, {"CHANGEDESK_CREDENTIAL_DIAGNOSTICS": "1"}):
+            with self.assertLogs("core.encryption", level="WARNING") as logs:
+                log_credential_key_diagnostics()
+            self.assertIn(
+                "present=True length=44 ascii=True whitespace=False quoted=False "
+                "decoded_length=32 fernet_initialized=True",
+                logs.output[0],
+            )
+            self.assertNotIn(self.test_key, logs.output[0])
+
+            with patch.dict(os.environ, {"CREDENTIAL_ENCRYPTION_KEY": '"' + self.test_key + '"'}):
+                with self.assertLogs("core.encryption", level="WARNING") as logs:
+                    log_credential_key_diagnostics()
+            self.assertIn(
+                "present=True length=46 ascii=True whitespace=False quoted=True "
+                "decoded_length=None fernet_initialized=False",
+                logs.output[0],
+            )
+            self.assertNotIn(self.test_key, logs.output[0])

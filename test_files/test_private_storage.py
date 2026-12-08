@@ -12,6 +12,7 @@ from django.core import signing
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from core.encryption import get_fernet
 from core.models import Review, Screenshot, WorkspaceMember
 from core.services.preview_storage import PREVIEW_SIGNING_SALT, create_preview_bundle
 from core.services.github_service import GitHubServiceError
@@ -97,6 +98,22 @@ class PrivateArtifactTests(NotificationFixture, TestCase):
         for shot in self.screenshots:
             storage_path = "supabase:" + shot.storage_path.removeprefix("screenshots/")
             self.screenshots.filter(pk=shot.pk).update(storage_path=storage_path)
+
+    def test_preview_handles_an_invalid_credential_key_without_leaking_it(self):
+        self.client.force_login(self.reviewer)
+        malformed_key = "fixture-value-that-is-not-a-fernet-key"
+        with patch.dict(os.environ, {
+            "CREDENTIAL_ENCRYPTION_KEY": malformed_key,
+            "CHANGEDESK_CREDENTIAL_DIAGNOSTICS": "1",
+        }), patch("core.preview_views.create_preview_bundle", side_effect=lambda **kwargs: get_fernet()):
+            with self.assertLogs("core.encryption", level="WARNING") as logs:
+                response = self.client.post(reverse("generate_preview", args=[self.ai_run.pk]))
+
+        self.assertContains(response, "Unable to generate website preview.")
+        self.assertNotContains(response, malformed_key)
+        self.assertIn("fernet_initialized=False", logs.output[0])
+        self.assertNotIn(malformed_key, logs.output[0])
+        self.remote.assert_not_called()
 
     def test_capture_persists_both_versions_in_the_screenshot_bucket(self):
         self.ai_run.status = "checking"

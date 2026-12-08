@@ -23,6 +23,7 @@ from django.views.decorators.cache import (
     never_cache,
 )
 
+from core.encryption import CredentialEncryptionError, log_credential_key_diagnostics
 from core.models import AIRun
 from core.permissions import permission_required
 from core.services.validation_context import preview_run_allowed
@@ -82,6 +83,11 @@ def generate_preview(request, run_id):
             context["error"] = (
                 "Preview authorization failed."
             )
+
+        except CredentialEncryptionError:
+
+            log_credential_key_diagnostics()
+            context["error"] = "Unable to generate website preview."
 
         except (
             GitHubServiceError,

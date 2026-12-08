@@ -1,6 +1,13 @@
+import base64
+import binascii
+import logging
 import os
 
 from cryptography.fernet import Fernet, InvalidToken
+from django.views.decorators.debug import sensitive_variables
+
+
+logger = logging.getLogger(__name__)
 
 
 # ==========================================
@@ -18,6 +25,7 @@ class CredentialEncryptionError(Exception):
 # Load Encryption Key
 # ==========================================
 
+@sensitive_variables("encryption_key")
 def get_fernet():
 
     encryption_key = os.getenv(
@@ -40,6 +48,37 @@ def get_fernet():
         raise CredentialEncryptionError(
             "Credential encryption key is invalid."
         ) from None
+
+
+@sensitive_variables("key", "padded")
+def log_credential_key_diagnostics():
+    """Report key format metadata after a preview credential failure, when enabled."""
+    if os.getenv("CHANGEDESK_CREDENTIAL_DIAGNOSTICS") != "1":
+        return
+
+    key = os.getenv("CREDENTIAL_ENCRYPTION_KEY", "")
+    decoded_length = None
+    if key:
+        try:
+            padded = key + "=" * (-len(key) % 4)
+            decoded_length = len(base64.b64decode(padded, altchars=b"-_", validate=True))
+        except (binascii.Error, ValueError):
+            pass
+
+    try:
+        get_fernet()
+    except CredentialEncryptionError:
+        fernet_initialized = False
+    else:
+        fernet_initialized = True
+
+    logger.warning(
+        "Preview credential key diagnostic: present=%s length=%s ascii=%s whitespace=%s "
+        "quoted=%s decoded_length=%s fernet_initialized=%s",
+        bool(key), len(key), key.isascii(), any(character.isspace() for character in key),
+        len(key) >= 2 and key[0] == key[-1] and key[0] in ("'", '"'),
+        decoded_length, fernet_initialized,
+    )
 
 
 # ==========================================
