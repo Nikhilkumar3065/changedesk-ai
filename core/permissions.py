@@ -139,7 +139,11 @@ def has_permission(membership, permission):
 
 
 def report_navigation(request):
-    return {'can_view_reports': has_permission(getattr(request, 'membership', None), 'view_reports')}
+    membership = getattr(request, 'membership', None)
+    return {
+        'can_view_reports': has_permission(membership, 'view_reports'),
+        'can_view_requests': has_permission(membership, 'view_requests'),
+    }
 
 
 def scoped_change_requests(workspace):

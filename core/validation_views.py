@@ -52,6 +52,7 @@ from core.services.review_service import (
 from core.services.validation_context import preview_run_allowed
 from core.services.notification_service import live_notification_status, ready_notification_status
 from core.services.rollback_service import rollback_change, scoped_deployments, verify_live_rollback
+from core.services.workflow_service import latest_plan_job, request_workflow_progress
 
 from core.services.validation_workflow import (
     REQUIRED_CHECK_TYPES,
@@ -491,6 +492,7 @@ def validation_detail(request, run_id,review_mode=False):
             "can_approve": has_permission(request.membership, "approve_deployment"),
             "can_send_back": has_permission(request.membership, "send_back_changes"),
             "is_latest_run": is_latest_run,
+            **(request_workflow_progress(change_request, run, latest_plan_job(change_request)) if is_latest_run else {}),
             "approval_token": approval_token,
             "approval_error": approval_error,
             "failed_checks": failed_checks,
@@ -553,12 +555,13 @@ def send_back_review(request, run_id):
         try:
             start_ai_run(
                 run.workspace_id, run.change_request_id, run.change_plan.approved_by_id,
-                publish=True, queued=True,
+                publish=True, queued=True, web_authorized=True,
             )
         except AIExecutionError as exc:
             messages.warning(request, f"Sent Back recorded. Retry could not be queued. {exc}")
         else:
             messages.success(request, "Sent Back recorded and AI retry queued.")
+            return redirect("request_detail", request_id=run.change_request_id)
     return redirect("review_detail", run_id=run.pk)
 
 

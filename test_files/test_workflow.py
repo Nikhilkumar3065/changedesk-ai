@@ -11,13 +11,16 @@ from unittest.mock import MagicMock, patch
 import requests
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.contrib.auth import get_user_model
 from django.test import Client, SimpleTestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 from django.test import override_settings
 from django.core import signing
 
-from core.models import AIExecutionSettings, ChangePlan, ChangeRequest, CheckResult, EmailMessage, WorkspaceMember
+from core.models import (
+    AIExecutionSettings, ChangePlan, ChangeRequest, CheckResult, EmailMessage, WebWorkflowJob, WorkspaceMember,
+)
 from core.services.ai_service import AIExecutionError, start_ai_run
 from core.services.ai_tools import execute_tool, get_tools
 from core.services.deployment_service import verify_live_website_content
@@ -31,7 +34,7 @@ from core.services.preview_storage import PREVIEW_SIGNING_SALT
 from core.services.review_service import current_approval_evidence, send_back_run, sign_review
 from core.services.validation_status import finalize_validation
 from core.services.workflow_service import (
-    claim_execution, process_execution, process_inboxes, process_notifications, process_validation,
+    claim_execution, process_execution, process_inboxes, process_notifications, process_validation, process_web_job,
     recover_interrupted_runs,
 )
 from . import test_ready_notification
@@ -90,6 +93,70 @@ class WorkflowTests(NotificationFixture, TransactionTestCase):
         self.assertEqual(self.login(self.editor, workspace=self.other_workspace).post(url).status_code, 404)
         self.assertFalse(self.change.ai_runs.exists())
 
+    def test_web_only_worker_claims_web_runs_and_leaves_legacy_reservations_untouched(self):
+        self.limits.max_concurrent_runs_per_site = 2
+        self.limits.save(update_fields=["max_concurrent_runs_per_site"])
+        legacy = self.queue(self.new_approved_request())
+        self.login(self.editor).post(reverse("queue_ai", args=[self.change.pk]))
+        web_run = self.change.ai_runs.get()
+        with patch("core.services.workflow_service.execute_reserved_ai_run") as execute:
+            self.assertEqual(process_execution(web_only=True), web_run.pk)
+            self.assertIsNone(process_execution(web_only=True))
+            execute.assert_called_once()
+        recover_interrupted_runs(web_only=True)
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.status, "pending")
+        self.assertFalse(legacy.tool_calls.filter(tool_name="workflow_claimed").exists())
+
+    def test_generate_plan_waits_for_worker_and_requires_approval_for_execution(self):
+        change = ChangeRequest.objects.create(
+            workspace=self.workspace, site=self.site, target_page=self.page, status="plan_pending",
+        )
+        detail = reverse("request_detail", args=[change.pk])
+        action = reverse("plan_action", args=[change.pk])
+        status_url = reverse("workflow_status", args=[change.pk])
+        client = self.login(self.editor, csrf=True)
+        self.assertContains(client.get(detail), "Generate AI Plan")
+        self.assertEqual(client.post(action, {"action": "generate"}).status_code, 403)
+        self.assertEqual(self.login(self.reviewer).post(action, {"action": "generate"}).status_code, 403)
+        token = {"csrfmiddlewaretoken": client.cookies["csrftoken"].value}
+        result = {
+            "result": "plan_ready", "summary": "Update heading",
+            "target_pages": [self.page], "target_files": [self.page],
+            "planned_changes": ["Change the heading."],
+        }
+        with patch("core.services.planning_service.get_planning_files", return_value=(self.site, {self.page})), patch(
+            "core.services.planning_service.ask_gemini_for_plan", return_value=result,
+        ) as generate:
+            for _ in range(2):
+                client.post(action, {"action": "generate", **token})
+            generate.assert_not_called()
+            self.assertEqual(WebWorkflowJob.objects.filter(change_request=change).count(), 1)
+            self.assertContains(client.get(detail), "Plan generation queued.")
+            self.assertTrue(client.get(status_url).json()["version"].endswith(":pending"))
+            process_web_job(self.fail)
+            process_web_job(self.fail)
+            generate.assert_called_once()
+        change.refresh_from_db()
+        self.assertEqual((change.status, change.plans.get().target_files), ("plan_ready", [self.page]))
+        self.assertContains(client.get(detail), result["planned_changes"][0])
+        client.post(reverse("queue_ai", args=[change.pk]), token)
+        self.assertFalse(change.ai_runs.exists())
+
+    def test_plan_failure_is_visible_and_does_not_start_execution(self):
+        change = ChangeRequest.objects.create(
+            workspace=self.workspace, site=self.site, target_page=self.page, status="plan_pending",
+        )
+        client = self.login(self.editor)
+        client.post(reverse("plan_action", args=[change.pk]), {"action": "generate"})
+        with patch("core.services.workflow_service.generate_change_plan", side_effect=PlanningError("sensitive detail")):
+            process_web_job(MagicMock())
+        response = client.get(reverse("request_detail", args=[change.pk]))
+        self.assertContains(response, "Plan generation failed.")
+        self.assertNotContains(response, "sensitive detail")
+        self.assertFalse(change.plans.exists())
+        self.assertFalse(change.ai_runs.exists())
+
     def test_pending_and_running_reserve_site_budget_and_claim_once(self):
         run = self.queue()
         other = self.new_approved_request()
@@ -138,6 +205,7 @@ class WorkflowTests(NotificationFixture, TransactionTestCase):
         self.assertEqual((self.change_request.status, self.change_request.retry_count), ("ai_building", 1))
         retry = self.change_request.ai_runs.get(attempt_number=2)
         self.assertEqual((retry.status, retry.change_plan_id), ("pending", self.plan.pk))
+        self.assertTrue(retry.tool_calls.get(tool_name="workflow_queued").arguments["web_authorized"])
         review = self.ai_run.reviews.get()
         self.assertEqual(review.comment, "Keep the heading concise.")
         self.assertEqual(retry.tool_calls.get(tool_name="reviewer_retry_started").arguments["review_id"], review.pk)
@@ -311,7 +379,7 @@ class WorkflowTests(NotificationFixture, TransactionTestCase):
         action = reverse("plan_action", args=[self.change_request.pk])
         self.assertContains(client.get(detail), "Revise plan from Reviewer feedback")
         original_instructions = self.plan.planned_changes
-        with patch("core.request_views.generate_change_plan") as generate:
+        with patch("core.services.workflow_service.generate_change_plan") as generate:
             client.post(action, {"action": "revise", "plan_id": self.plan.pk})
             draft = ChangePlan.objects.get(change_request=self.change_request, version_number=2)
             self.assertEqual(draft.target_pages, self.plan.target_pages)
@@ -322,6 +390,7 @@ class WorkflowTests(NotificationFixture, TransactionTestCase):
                                  "planned_changes": "Change only the approved heading.\nPreserve unrelated content."})
             client.post(action, {"action": "approve", "plan_id": draft.pk})
             generate.assert_not_called()
+            self.assertFalse(WebWorkflowJob.objects.filter(change_request=self.change_request).exists())
         draft.refresh_from_db()
         self.plan.refresh_from_db()
         self.assertEqual(draft.status, "approved")
@@ -485,7 +554,7 @@ class WorkflowTests(NotificationFixture, TransactionTestCase):
             "auto_submitted": "no", "precedence": "", "is_mailing_list": False,
         }
         self.assertEqual(save_incoming_email(self.mailbox, 1, 1, data, website_only=True), "skipped")
-        data.update(subject="Update website", body="Change the website heading",
+        data.update(subject="Demo - Phone heading update", body="Change the phone heading",
                     message_id="<fixture-new@example.com>")
         self.assertEqual(save_incoming_email(self.mailbox, 2, 1, data, website_only=True), "created")
         self.assertEqual(save_incoming_email(self.mailbox, 3, 1, data, website_only=True), "duplicate")
@@ -505,10 +574,11 @@ class WorkflowTests(NotificationFixture, TransactionTestCase):
         with patch("core.services.email_service.decrypt_credential", return_value="mock-imap"), patch(
             "core.services.email_service.imaplib.IMAP4_SSL", return_value=imap,
         ), patch("core.services.workflow_service.identify_request"), patch(
-            "core.services.workflow_service.generate_change_plan", return_value=object(),
-        ):
+            "core.services.workflow_service.generate_change_plan",
+        ) as plan:
             process_inboxes(self.fail)
             process_inboxes(self.fail)
+            plan.assert_not_called()
         outgoing = EmailMessage.objects.get(notification_type="received", direction="outgoing")
         self.assertEqual(outgoing.thread.original_message_id, message_id)
         self.assertEqual((outgoing.in_reply_to, outgoing.references), (message_id, message_id))
@@ -518,6 +588,95 @@ class WorkflowTests(NotificationFixture, TransactionTestCase):
         sent = self.smtp.send_message.call_args.args[0]
         self.assertEqual((sent["In-Reply-To"], sent["References"]), (message_id, message_id))
         self.assertEqual(sent["Message-ID"], outgoing.message_id)
+
+    def test_admin_sync_processes_new_mail_and_clarification_only_in_its_workspace(self):
+        admin = get_user_model().objects.create_user(username="inbox-admin")
+        WorkspaceMember.objects.create(workspace=self.workspace, user=admin, role="admin")
+        url = reverse("queue_inbox_sync")
+        listing = reverse("request_list")
+        client = self.login(admin, csrf=True)
+        for role, role_client in (
+            ("admin", client), ("editor", self.login(self.editor)), ("reviewer", self.login(self.reviewer)),
+        ):
+            with self.subTest(role=role):
+                self.assertContains(
+                    role_client.get(reverse("home")),
+                    f'<a href="{listing}" class="">Change Requests</a>', html=True,
+                )
+                response = role_client.get(listing)
+                self.assertContains(response, f'<a href="{listing}" class="active">Change Requests</a>', html=True)
+                if role == "admin":
+                    self.assertContains(response, "Sync Inbox", count=1)
+                else:
+                    self.assertNotContains(response, "Sync Inbox")
+                    self.assertEqual(role_client.post(url).status_code, 403)
+                if role == "editor":
+                    self.assertContains(response, "+ New Request", count=1)
+                else:
+                    self.assertNotContains(response, "+ New Request")
+        self.assertEqual(client.get(url).status_code, 405)
+        self.assertEqual(client.post(url).status_code, 403)
+        token = {"csrfmiddlewaretoken": client.cookies["csrftoken"].value}
+        foreign_mailbox = self.mailbox.__class__.objects.get(workspace=self.other_workspace)
+        self.change_request.status = "clarification_required"
+        self.change_request.save(update_fields=["status"])
+        self.assertEqual(send_clarification(self.change_request), "sent")
+        clarification = self.thread.messages.get(notification_type="clarification")
+        self.smtp.reset_mock()
+        message = {
+            "sender": self.recipient, "subject": "Final Demo - Contact Update", "body": "Please change the phone heading.",
+            "message_id": "<new@example.com>", "in_reply_to": "", "references": "",
+            "auto_submitted": "no", "precedence": "", "is_mailing_list": False,
+        }
+        legacy = {**message, "message_id": "<legacy@example.com>"}
+        reply = {
+            **message, "message_id": "<clarified@example.com>", "body": "Use the membership page.",
+            "in_reply_to": clarification.message_id, "references": self.original_id,
+        }
+        self.assertEqual(save_incoming_email(self.mailbox, 1, 1, legacy, website_only=True), "created")
+
+        def sync(mailbox, **options):
+            self.assertEqual(mailbox.pk, self.mailbox.pk)
+            self.assertNotEqual(mailbox.pk, foreign_mailbox.pk)
+            flags = {"website_only": options["website_only"], "workflow": options["workflow"]}
+            self.assertEqual(save_incoming_email(mailbox, 2, 1, message, **flags), "created")
+            self.assertEqual(save_incoming_email(mailbox, 3, 1, message, **flags), "duplicate")
+            self.assertEqual(save_incoming_email(mailbox, 4, 1, reply, **flags), "reply")
+            return {"created": 1, "reply": 1}
+
+        with patch("core.services.workflow_service.sync_mailbox", side_effect=sync) as imap, patch(
+            "core.services.identification_service.find_candidate_sites", side_effect=[[], [self.site]],
+        ) as candidates, patch(
+            "core.services.identification_service.get_website_pages", return_value=[{"path": self.page}],
+        ), patch("core.services.identification_service.ask_gemini", return_value={
+            "result": "identified", "site_id": self.site.pk, "target_page": self.page,
+        }) as identify, patch("core.services.workflow_service.generate_change_plan") as plan:
+            for _ in range(2):
+                client.post(url, {**token, "mailbox_id": foreign_mailbox.pk, "workspace_id": self.other_workspace.pk})
+            job = WebWorkflowJob.objects.get()
+            self.assertEqual((job.workspace, job.mailbox, job.status), (self.workspace, self.mailbox, "pending"))
+            self.assertContains(client.get(listing), "Inbox sync queued.")
+            self.assertEqual(process_web_job(self.fail), self.mailbox.pk)
+            self.assertIsNone(process_web_job(self.fail))
+            imap.assert_called_once()
+            identify.assert_called_once()
+            self.assertEqual(candidates.call_count, 2)
+            plan.assert_not_called()
+
+        new = EmailMessage.objects.get(message_id=message["message_id"]).thread.change_request
+        old = EmailMessage.objects.get(message_id=legacy["message_id"]).thread.change_request
+        self.change_request.refresh_from_db()
+        self.assertEqual((new.status, old.status, self.change_request.status),
+                         ("clarification_required", "plan_pending", "plan_pending"))
+        self.assertIn(reply["body"], self.change_request.description)
+        self.assertEqual(new.email_threads.get().messages.filter(direction="outgoing").count(), 2)
+        self.assertFalse(old.email_threads.get().messages.filter(direction="outgoing").exists())
+        self.assertFalse(new.ai_runs.exists())
+        self.assertContains(client.get(listing), "Imported 1 new request(s)")
+        job_url = reverse("inbox_sync_status", args=[job.pk])
+        self.assertEqual(client.get(job_url).json(), {"version": "completed"})
+        WorkspaceMember.objects.create(workspace=self.other_workspace, user=admin, role="admin")
+        self.assertEqual(self.login(admin, workspace=self.other_workspace).get(job_url).status_code, 404)
 
     def test_received_notification_rejects_form_request_even_with_linked_thread(self):
         from core.services.notification_service import send_received_notification
@@ -700,10 +859,14 @@ class ImageAssetTests(SimpleTestCase):
             command, "configured_worker_connections", return_value=True,
         ), patch.multiple(command, recover_interrupted_runs=MagicMock(), process_execution=MagicMock(),
                           process_validation=MagicMock(), process_notifications=MagicMock(),
+                          recover_interrupted_web_jobs=MagicMock(), process_web_job=MagicMock(),
                           process_inboxes=MagicMock(), recover_interrupted_health_scans=MagicMock(),
                           schedule_health_scans=MagicMock(), process_health_scan=MagicMock()):
             call_command("workflow_worker", once=True, stdout=StringIO())
             for name in ("recover_interrupted_runs", "process_execution", "process_validation",
                          "process_notifications", "process_inboxes", "recover_interrupted_health_scans",
-                         "schedule_health_scans", "process_health_scan"):
+                         "schedule_health_scans", "process_health_scan", "recover_interrupted_web_jobs",
+                         "process_web_job"):
                 getattr(command, name).assert_called_once()
+            command.process_execution.assert_called_once_with(web_only=True)
+            command.process_validation.assert_called_once_with(web_only=True)

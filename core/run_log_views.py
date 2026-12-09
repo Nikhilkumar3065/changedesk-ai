@@ -4,6 +4,7 @@ from django.views.decorators.http import require_http_methods
 
 from .permissions import permission_required, scoped_change_requests
 from .services.notification_service import live_notification_status
+from .services.workflow_service import latest_plan_job, latest_workflow_run, request_workflow_progress
 
 from .models import (
     AIRun,
@@ -116,6 +117,7 @@ def run_log(request, request_id):
             "live_notification": live_notification_status(change_request, run) if run else None,
 
             "file_changes": file_changes,
+            **request_workflow_progress(change_request, latest_workflow_run(change_request), latest_plan_job(change_request)),
 
         }
 

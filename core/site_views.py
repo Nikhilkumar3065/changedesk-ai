@@ -2,6 +2,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.contrib import messages
+from django.http import JsonResponse
 from django.db import transaction, IntegrityError
 from django.shortcuts import (
     render,
@@ -58,6 +59,11 @@ def site_health_report(request, site_id, scan_id=None):
         site=site, workspace=request.workspace,
     ).order_by('-started_at', '-pk')
     latest = scans.first()
+    status_version = f"{latest.pk}:{latest.status}" if latest else ""
+    if request.GET.get("status") == "1":
+        response = JsonResponse({"version": status_version})
+        response["Cache-Control"] = "no-store"
+        return response
     selected = get_object_or_404(scans, pk=scan_id) if scan_id is not None else latest
     issues = list(HealthIssue.objects.filter(
         site=site, workspace=request.workspace, health_scan=selected,
@@ -84,6 +90,7 @@ def site_health_report(request, site_id, scan_id=None):
     return render(request, 'core/site_health_report.html', {
         'site': site,
         'latest': latest,
+        'status_version': status_version,
         'selected': selected,
         'last_success': last_success,
         'scans': scans,
@@ -104,7 +111,7 @@ def site_health_check(request, site_id):
     except HealthScanError as error:
         messages.error(request, str(error))
     else:
-        messages.success(request, 'Scan queued. Refresh the report to see its progress.')
+        messages.success(request, 'Scan queued.')
     return redirect('site_health_report', site_id=site.pk)
 
 

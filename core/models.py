@@ -481,6 +481,8 @@ class EmailMessage(WorkspaceScopedModel):
         blank=True
     )
 
+    workflow_state = models.CharField(max_length=8, blank=True, default="")
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -496,6 +498,41 @@ class EmailMessage(WorkspaceScopedModel):
 
     def __str__(self):
         return self.subject
+
+
+class WebWorkflowJob(WorkspaceScopedModel):
+    """Durable reservations for inbox and planning actions without an AI run."""
+
+    ACTIVE = ("pending", "running")
+    STATUS_CHOICES = [
+        ("pending", "Queued"), ("running", "Processing"),
+        ("completed", "Completed"), ("failed", "Failed"),
+    ]
+
+    mailbox = models.ForeignKey(Mailbox, on_delete=models.CASCADE, null=True)
+    change_request = models.ForeignKey(ChangeRequest, on_delete=models.CASCADE, null=True)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="pending")
+    message = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(mailbox__isnull=False, change_request__isnull=True)
+                    | models.Q(mailbox__isnull=True, change_request__isnull=False)
+                ),
+                name="web_workflow_one_target",
+            ),
+            models.UniqueConstraint(
+                fields=["mailbox"], condition=models.Q(status__in=("pending", "running")),
+                name="web_workflow_active_mailbox",
+            ),
+            models.UniqueConstraint(
+                fields=["change_request"], condition=models.Q(status__in=("pending", "running")),
+                name="web_workflow_active_plan",
+            ),
+        ]
 
 
 # ==========================================

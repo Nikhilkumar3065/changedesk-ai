@@ -774,8 +774,9 @@ class HealthReportTests(TestCase):
             with self.subTest(role=role):
                 self.client.force_login(self.users[role])
                 response = self.client.post(self.check, follow=True)
-                self.assertContains(response, "Refresh the report to see its progress")
+                self.assertContains(response, "Scan queued")
                 scan = HealthScan.objects.get(status="pending")
+                self.assertContains(response, f'data-workflow-version="{scan.pk}:pending"')
                 self.assertEqual((scan.workspace_id, scan.site_id, scan.trigger_type),
                                  (self.workspace.pk, self.site.pk, "manual"))
                 HealthScan.objects.filter(pk=scan.pk).update(status=status)
@@ -869,7 +870,7 @@ class HealthReportTests(TestCase):
         self.assertEqual(self.backfill(duplicate), [])
         self.client.force_login(self.users["editor"])
         url = self.action_url(draft, "approve")
-        with patch("core.request_views.generate_change_plan") as generate, patch("core.request_views.start_ai_run") as run:
+        with patch("core.services.workflow_service.generate_change_plan") as generate, patch("core.request_views.start_ai_run") as run:
             self.client.post(reverse("plan_action", args=[draft.pk]), {"action": "generate"})
             self.assertRedirects(self.client.post(url), reverse("request_detail", args=[draft.pk]))
             response = self.client.post(url, follow=True)

@@ -221,7 +221,7 @@ def is_website_change_email(data):
     text = f"{data['subject']} {data['body'][:16000]}"
     return bool(
         re.search(r"\b(?:update|change|replace|remove|add|fix|edit|correct|modify)\b", text, re.I)
-        and re.search(r"\b(?:website|web site|webpage|web page|landing page|homepage)\b|\.html?\b", text, re.I)
+        and re.search(r"\b(?:website|web site|webpage|web page|landing page|homepage|heading)\b|\.html?\b", text, re.I)
     )
 
 
@@ -233,6 +233,7 @@ def save_incoming_email(
     data,
     *,
     website_only=False,
+    workflow=False,
 ):
 
     mailbox = lock_mailbox(original_mailbox)
@@ -423,6 +424,7 @@ def save_incoming_email(
                     delivery_status="received",
 
                     imap_uid=uid,
+                    workflow_state="pending" if workflow and notification_type in {"request", "clarification_reply"} else "",
 
                 )
 
@@ -507,6 +509,7 @@ def sync_mailbox(
     *,
     max_seconds=None,
     website_only=False,
+    workflow=False,
 ):
 
     password = decrypt_credential(
@@ -688,6 +691,7 @@ def sync_mailbox(
 
                 parsed_email,
                 website_only=website_only,
+                workflow=workflow,
 
             )
 

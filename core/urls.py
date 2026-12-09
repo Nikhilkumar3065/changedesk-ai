@@ -12,6 +12,9 @@ from . import validation_views
 
 urlpatterns = [
     path("requests/<int:request_id>/run-ai/", request_views.queue_ai, name="queue_ai"),
+    path("requests/<int:request_id>/status/", request_views.workflow_status, name="workflow_status"),
+    path("requests/sync-inbox/", request_views.queue_inbox_sync, name="queue_inbox_sync"),
+    path("requests/sync-inbox/<int:job_id>/", request_views.inbox_sync_status, name="inbox_sync_status"),
 
     path(
         '',

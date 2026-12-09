@@ -40,6 +40,12 @@
 </style>
 
 <div class="health-report">
+    {% if latest.pk == selected.pk %}
+        {% if latest.status == 'pending' or latest.status == 'running' %}
+            {% url 'site_health_report' site.pk as health_url %}
+            {% include 'core/workflow_poll.html' with status_url=health_url|add:"?status=1" version=status_version only %}
+        {% endif %}
+    {% endif %}
     <p><a href="{% url 'client_sites' %}">Client Websites</a></p>
     <div class="health-header">
         <h1>{{ site.site_name }} Health Report</h1>

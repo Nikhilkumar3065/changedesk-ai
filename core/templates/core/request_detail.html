@@ -392,7 +392,7 @@
         {% if latest_run.error_message %}<p>{{ latest_run.error_message }}</p>{% endif %}
         <p><a href="{% url 'run_log' change_request.pk %}?run={{ latest_run.pk }}">Open latest Run Log</a>
         {% if latest_run.pull_request_number %}
-            · <a href="{% url 'validation_detail' latest_run.pk %}">Open validation evidence</a>
+            · <a href="{% if membership.role == 'reviewer' %}{% url 'review_detail' latest_run.pk %}{% else %}{% url 'validation_detail' latest_run.pk %}{% endif %}">Open validation evidence</a>
         {% endif %}
         </p>
     {% endif %}
@@ -1200,7 +1200,18 @@
 <!-- Generate New AI Plan -->
 <!-- ====================================== -->
 
-{% if membership.role == 'editor' and change_request.status == 'plan_pending' and change_request.site and change_request.target_page %}
+{% if plan_job %}
+    {% if change_request.status == 'plan_pending' or change_request.status == 'clarification_required' %}
+        <p role="status"><strong>Plan generation {{ plan_job.get_status_display|lower }}.</strong> {{ plan_job.message }}</p>
+    {% endif %}
+{% endif %}
+
+{% if workflow_active %}
+    {% url 'workflow_status' change_request.pk as status_url %}
+    {% include 'core/workflow_poll.html' with status_url=status_url version=workflow_version only %}
+{% endif %}
+
+{% if not plan_active and membership.role == 'editor' and change_request.status == 'plan_pending' and change_request.site and change_request.target_page %}
 
     <div class="dashboard-card">
 

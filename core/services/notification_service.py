@@ -291,12 +291,19 @@ def send_thread_notification(change_request, notification_type, body):
             return "skipped"
 
         thread = get_notification_thread(locked_request)
-        if EmailMessage.objects.filter(
-            workspace_id=locked_request.workspace_id, thread=thread,
+        previous = EmailMessage.objects.filter(
+            workspace_id=locked_request.workspace_id, thread=thread, mailbox=thread.mailbox,
             direction="outgoing", notification_type=notification_type,
-        ).exists():
+        ).order_by("-pk").first()
+        if previous and notification_type != "clarification":
             return "already_exists"
         parent, parent_id = get_thread_reply(locked_request, thread)
+        if previous and not (
+            previous.delivery_status == "sent" and parent.notification_type == "clarification_reply"
+            and previous.message_id in extract_message_ids(f"{parent.in_reply_to} {parent.references}")
+            and f"[Client clarification reply #{parent.pk}]" in locked_request.description
+        ):
+            return "already_exists"
         outgoing = reserve_thread_message(thread, parent, parent_id, notification_type, make_msgid(), body)
 
     outcome = deliver_thread_message(outgoing, body)

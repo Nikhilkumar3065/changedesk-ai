@@ -419,6 +419,11 @@
     It does not authorize deployment.
 
 </div>
+{% if workflow_active %}
+    {% url 'workflow_status' change_request.pk as status_url %}
+    {% include 'core/workflow_poll.html' with status_url=status_url version=workflow_version only %}
+{% endif %}
+
 {% if live_notification %}
     <div class="validation-notice">
         <p><strong>Approved and live email</strong> {{ live_notification.label }}

@@ -8,7 +8,7 @@ from core.services.health_service import recover_interrupted_health_scans
 from core.services.workflow_service import (
     WORKER_LOCK, configured_worker_connections, process_execution, process_inboxes,
     process_health_scan, process_notifications, process_validation, recover_interrupted_runs,
-    schedule_health_scans,
+    process_web_job, recover_interrupted_web_jobs, schedule_health_scans,
 )
 
 
@@ -45,6 +45,8 @@ class Command(BaseCommand):
 
         def guarded(operation, **scope):
             try:
+                if connection.connection is not session:
+                    raise CommandError("Worker lost its processing session.")
                 return operation(**scope)
             except Exception as error:
                 self.stderr.write(f"{operation.__name__} stopped ({type(error).__name__}).")
@@ -60,19 +62,22 @@ class Command(BaseCommand):
                 if not stopping:
                     guarded(process_validation, workspace_id=workspace_id, run_id=run_id)
                 return
-            recover_interrupted_runs()
+            guarded(recover_interrupted_runs, web_only=True)
+            guarded(recover_interrupted_web_jobs)
             next_inbox = 0
-            inbox_positions = {}
             health_site_cursor = 0
             health_recovery_cursor = 0
             while not stopping:
-                guarded(process_execution)
+                guarded(process_execution, web_only=True)
                 if not stopping:
-                    guarded(process_validation)
+                    guarded(process_validation, web_only=True)
                 if not stopping:
                     guarded(process_notifications)
+                mailbox_id = None
+                if not stopping:
+                    mailbox_id = guarded(process_web_job, report=self.stderr.write)
                 if not stopping and time.monotonic() >= next_inbox:
-                    process_inboxes(self.stderr.write, stop=lambda: stopping, positions=inbox_positions)
+                    guarded(process_inboxes, report=self.stderr.write, stop=lambda: stopping, exclude_mailbox_id=mailbox_id)
                     next_inbox = time.monotonic() + options["inbox_interval"]
                 if not stopping:
                     if connection.connection is not session:

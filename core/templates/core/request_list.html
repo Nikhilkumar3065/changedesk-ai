@@ -144,7 +144,12 @@
 
     </div>
 
-    {% if membership.role == 'editor' %}
+    {% if membership.role == 'admin' %}
+        <form method="post" action="{% url 'queue_inbox_sync' %}">
+            {% csrf_token %}
+            <button class="btn" type="submit" {% if inbox_active %}disabled{% endif %}>Sync Inbox</button>
+        </form>
+    {% elif membership.role == 'editor' %}
 
         <a href="{% url 'create_request' %}"
            class="btn">
@@ -157,6 +162,13 @@
 
 </div>
 
+{% if inbox_job %}
+    <p role="status"><strong>Inbox sync {{ inbox_job.get_status_display|lower }}.</strong> {{ inbox_job.message }}</p>
+    {% if inbox_active %}
+        {% url 'inbox_sync_status' inbox_job.pk as status_url %}
+        {% include 'core/workflow_poll.html' with status_url=status_url version=inbox_job.status only %}
+    {% endif %}
+{% endif %}
 
 {% for message in messages %}
 

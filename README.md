@@ -1860,7 +1860,7 @@ The worker handles:
 - Incoming email processing.
 - Website identification.
 - Clarification processing.
-- AI plan generation.
+- Editor-requested AI plan generation.
 - Queued AI execution.
 - Website validation.
 - Automatic repair.
@@ -1870,13 +1870,15 @@ The worker handles:
 
 ### Start the Worker
 
-Run the following command in a separate terminal with the virtual environment activated:
+After deploying the application and applying its migrations, run this command with the virtual environment activated and configured for the same database and private storage as the application. Use a direct PostgreSQL connection or a session pooler so the worker can hold its advisory lock.
 
 ```bash
-python manage.py workflow_worker --interval 15 --inbox-interval 60
+python manage.py workflow_worker --interval 5 --inbox-interval 60
 ```
 
-The worker polls queued application tasks and checks connected email inboxes at the configured intervals.
+The Admin can use **Sync Inbox** on Change Requests to process their agency's mailbox between scheduled polls. The worker identifies fresh client requests, handles clarification replies, and sends eligible acknowledgements. The Editor uses **Generate AI Plan**, **Approve Plan**, and **Run AI** from the request page. The Reviewer uses **Send Back** for a retry or **Approve** and **Check Live Deployment** to publish and verify the change.
+
+The polling worker claims AI runs authorized by the current **Run AI** or **Send Back** actions. Legacy queued runs remain available for individually scoped processing. Inbox polling processes newly imported request and clarification emails, and weekly health scans continue while the worker is running.
 
 ### Targeted Execution
 

@@ -1,9 +1,11 @@
 from django.contrib import messages
+from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.decorators.csrf import csrf_protect
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from .models import AIRun, ChangeRequest, ClientSite, ChangePlan, Deployment, ToolCallLog
+from .models import AIRun, ChangeRequest, ClientSite, ChangePlan, Deployment, ToolCallLog, WebWorkflowJob
 from .permissions import has_permission, permission_required, scoped_change_requests
 from .services.deployment_service import LIVE_AUDIT, MergeError
 from .services.health_draft_service import (
@@ -15,12 +17,15 @@ from .services.rollback_service import (
 from .services.review_service import plan_digest, sent_back_source
 from .services.ai_service import AIExecutionError, start_ai_run, validate_retry_source
 from .services.notification_service import live_notification_status, ready_notification_status
+from .services.workflow_service import (
+    connected_mailboxes, latest_plan_job, latest_workflow_run, request_workflow_progress,
+)
+from .settings_views import current_mailbox
 from .request_forms import ChangeRequestForm
 from django.db import transaction
 from django.utils import timezone
 
 from .services.planning_service import (
-    generate_change_plan,
     is_allowed_path,
     PlanningError,
     save_plan,
@@ -150,6 +155,12 @@ def request_list(request):
             source=selected_source
         )
 
+    inbox_job = None
+    if has_permission(request.membership, "manage_mailbox"):
+        mailbox = current_mailbox(workspace)
+        if mailbox:
+            inbox_job = WebWorkflowJob.objects.filter(workspace=workspace, mailbox=mailbox).order_by("-pk").first()
+
     return render(
         request,
         'core/request_list.html',
@@ -163,8 +174,49 @@ def request_list(request):
             'selected_source': selected_source,
             'workspace': workspace,
             'membership': request.membership,
+            'inbox_job': inbox_job,
+            'inbox_active': bool(inbox_job and inbox_job.status in WebWorkflowJob.ACTIVE),
         }
     )
+
+
+@permission_required("manage_mailbox")
+@require_POST
+@csrf_protect
+@transaction.atomic
+def queue_inbox_sync(request):
+    configured = current_mailbox(request.workspace)
+    mailbox = connected_mailboxes().select_for_update().filter(
+        workspace=request.workspace, pk=configured.pk if configured else None,
+    ).first()
+    if not mailbox:
+        messages.error(request, "Connect the agency mailbox in Settings before syncing.")
+    else:
+        _, created = WebWorkflowJob.objects.get_or_create(
+            workspace=request.workspace, mailbox=mailbox, status__in=WebWorkflowJob.ACTIVE,
+            defaults={"requested_by": request.user, "status": "pending"},
+        )
+        messages.info(request, "Inbox sync queued." if created else "Inbox sync is already in progress.")
+    return redirect("request_list")
+
+
+@permission_required("manage_mailbox")
+@require_GET
+@never_cache
+def inbox_sync_status(request, job_id):
+    job = get_object_or_404(
+        WebWorkflowJob, workspace=request.workspace, pk=job_id, mailbox__workspace=request.workspace,
+    )
+    return JsonResponse({"version": job.status})
+
+
+@permission_required("view_requests")
+@require_GET
+@never_cache
+def workflow_status(request, request_id):
+    change = get_object_or_404(scoped_change_requests(request.workspace), pk=request_id)
+    progress = request_workflow_progress(change, latest_workflow_run(change), latest_plan_job(change))
+    return JsonResponse({"version": progress["workflow_version"]})
 
 
 # ==========================================
@@ -257,9 +309,8 @@ def request_detail(request, request_id):
         '-version_number'
 
     ).first()
-    latest_run = change_request.ai_runs.filter(
-        workspace=request.workspace, change_plan__workspace=request.workspace, change_plan__change_request=change_request,
-    ).order_by("-attempt_number", "-pk").first()
+    latest_run = latest_workflow_run(change_request)
+    plan_job = latest_plan_job(change_request)
     can_run_ai = (
         has_permission(request.membership, "run_ai") and change_request.site
         and change_request.site.is_active and change_request.site.workspace_id == request.workspace.pk
@@ -353,6 +404,9 @@ def request_detail(request, request_id):
 
             'latest_plan': latest_plan,
             'latest_run': latest_run,
+            'plan_job': plan_job,
+            'plan_active': bool(plan_job and plan_job.status in WebWorkflowJob.ACTIVE),
+            **request_workflow_progress(change_request, latest_run, plan_job),
             'can_run_ai': can_run_ai,
             'ready_notification': ready_notification_status(change_request),
             'live_notification': live_notification_status(change_request),
@@ -397,7 +451,7 @@ def request_detail(request, request_id):
 def queue_ai(request, request_id):
     change = get_object_or_404(scoped_change_requests(request.workspace), pk=request_id)
     try:
-        start_ai_run(request.workspace.pk, change.pk, request.user.pk, publish=True, queued=True)
+        start_ai_run(request.workspace.pk, change.pk, request.user.pk, publish=True, queued=True, web_authorized=True)
     except AIExecutionError as error:
         messages.error(request, str(error))
     else:
@@ -480,6 +534,12 @@ def plan_action(request, request_id):
         ).order_by(
             '-version_number'
         ).first()
+
+        if WebWorkflowJob.objects.filter(
+            workspace=request.workspace, change_request=change_request, status__in=WebWorkflowJob.ACTIVE,
+        ).exists():
+            messages.info(request, "Plan generation is already in progress.")
+            return redirect("request_detail", request_id=request_id)
 
         if action == 'revise':
             previous = AIRun.objects.filter(
@@ -714,6 +774,14 @@ def plan_action(request, request_id):
         # Regenerate Plan
         # ==========================================
 
+        if action in ('generate', 'regenerate') and not (
+            change_request.target_page and ClientSite.objects.filter(
+                pk=change_request.site_id, workspace=request.workspace, is_active=True,
+            ).exists()
+        ):
+            messages.error(request, "An active website and identified page are required for planning.")
+            return redirect("request_detail", request_id=request_id)
+
         if action == 'regenerate':
 
             latest_plan.status = 'superseded'
@@ -753,53 +821,10 @@ def plan_action(request, request_id):
                 request_id=request_id
             )
 
-    # Generate outside the database transaction
-    # to avoid holding locks during Gemini API calls.
-
-    try:
-
-        change_request.refresh_from_db()
-
-        plan = generate_change_plan(
-            change_request
+        WebWorkflowJob.objects.create(
+            workspace=request.workspace, change_request=change_request, requested_by=request.user,
         )
-
-        if plan is None:
-
-            messages.warning(
-                request,
-                'Additional client clarification is required.'
-            )
-
-        else:
-
-            messages.success(
-
-                request,
-
-                f'Change plan version '
-                f'{plan.version_number} '
-                'generated successfully.'
-
-            )
-
-    except PlanningError as error:
-
-        messages.error(
-            request,
-            str(error)
-        )
-
-    except Exception:
-
-        messages.error(
-
-            request,
-
-            'Unable to generate the AI plan. '
-            'Please try again.'
-
-        )
+        messages.info(request, "Plan generation queued.")
 
     return redirect(
 

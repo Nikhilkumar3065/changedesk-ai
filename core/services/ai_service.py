@@ -141,6 +141,7 @@ def start_ai_run(
     *,
     publish=False,
     queued=False,
+    web_authorized=False,
 ):
 
     validate_editor(
@@ -352,10 +353,13 @@ def start_ai_run(
     if queued:
         from core.services.review_service import plan_digest
 
+        authorization = {"editor_id": editor_id, "approved_plan_sha256": plan_digest(plan)}
+        if web_authorized:
+            authorization["web_authorized"] = True
         ToolCallLog.objects.create(
             workspace_id=workspace_id, ai_run=run, tool_name="workflow_queued", status="success",
             result_summary="Editor authorized queued AI execution.",
-            arguments={"editor_id": editor_id, "approved_plan_sha256": plan_digest(plan)},
+            arguments=authorization,
         )
 
     request.status = "ai_building"
@@ -1798,7 +1802,10 @@ def execute_reserved_ai_run(run, editor_id, *, publish):
         if queued:
             from core.services.review_service import plan_digest
 
-            if queued.arguments != {"editor_id": editor_id, "approved_plan_sha256": plan_digest(service.plan)}:
+            if (
+                queued.arguments.get("editor_id") != editor_id
+                or queued.arguments.get("approved_plan_sha256") != plan_digest(service.plan)
+            ):
                 raise GitHubSecurityError("Queued execution authorization changed.")
 
         retry_context = None

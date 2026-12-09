@@ -1,12 +1,16 @@
-﻿"""Run committed workflow work using existing run and audit records."""
+"""Process durable inbox, planning, execution, validation, and notification work."""
 from django.db import connection, transaction
-from django.db.models import Exists, F, Max, OuterRef, Q
+from django.db.models import Exists, F, Max, OuterRef
 from django.utils import timezone
 
-from core.models import AIRun, ChangeRequest, CheckResult, ClientSite, Deployment, HealthScan, Mailbox, ToolCallLog
+from core.models import (
+    AIRun, ChangeRequest, CheckResult, ClientSite, Deployment, EmailMessage, HealthScan, Mailbox, ToolCallLog,
+    WebWorkflowJob, WorkspaceMember,
+)
+from core.permissions import has_permission
 from core.services.ai_service import execute_reserved_ai_run
 from core.services.clarification_service import process_clarification_reply, send_clarification
-from core.services.email_service import is_website_change_email, sync_mailbox
+from core.services.email_service import sync_mailbox
 from core.services.github_service import GitHubSecurityError
 from core.services.health_service import (
     HEALTH_SCAN_INTERVAL, HealthScanError, execute_health_scan, reserve_health_scan,
@@ -24,9 +28,43 @@ VALIDATING = "workflow_validating"
 WORKER_LOCK = 1951127301
 
 
-def workflow_runs():
+def latest_plan_job(change):
+    return WebWorkflowJob.objects.filter(
+        workspace_id=change.workspace_id, change_request=change,
+    ).order_by("-pk").first()
+
+
+def latest_workflow_run(change):
+    return change.ai_runs.filter(
+        workspace_id=change.workspace_id, change_plan__workspace_id=change.workspace_id,
+        change_plan__change_request=change,
+    ).order_by("-attempt_number", "-pk").first()
+
+
+def request_workflow_progress(change, run, job):
+    notification_pending = False
+    if run and change.source == "email" and change.status in {"needs_human_review", "live"}:
+        stage = "live" if change.status == "live" else "ready"
+        due, processed = f"workflow_{stage}_due", f"workflow_{stage}_processed"
+        events = set(run.tool_calls.filter(
+            workspace_id=change.workspace_id, tool_name__in=(due, processed),
+        ).values_list("tool_name", flat=True))
+        notification_pending = due in events and processed not in events
+    version = f"{change.status}:{run.pk if run else ''}:{run.status if run else ''}:{notification_pending}:{job.status if job else ''}"
+    return {
+        "workflow_version": version,
+        "workflow_active": (
+            notification_pending or bool(run and run.status in {"pending", "running", "checking"})
+            or bool(job and job.status in WebWorkflowJob.ACTIVE)
+        ),
+    }
+
+
+def workflow_runs(*, web_only=False):
     queued = ToolCallLog.objects.filter(workspace_id=OuterRef("workspace_id"), ai_run_id=OuterRef("pk"),
                                         tool_name=QUEUED, status="success")
+    if web_only:
+        queued = queued.filter(arguments__web_authorized=True)
     return AIRun.objects.filter(
         Exists(queued), change_request__workspace_id=F("workspace_id"),
         change_request__site__workspace_id=F("workspace_id"), change_plan__workspace_id=F("workspace_id"),
@@ -47,8 +85,8 @@ def configured_worker_connections():
 
 
 @transaction.atomic
-def claim_execution(*, workspace_id=None, request_id=None):
-    runs = workflow_runs().filter(status="pending")
+def claim_execution(*, workspace_id=None, request_id=None, web_only=False):
+    runs = workflow_runs(web_only=web_only).filter(status="pending")
     if workspace_id is not None or request_id is not None:
         runs = runs.filter(workspace_id=workspace_id, change_request_id=request_id)
     run = runs.select_for_update(of=("self",), skip_locked=True).order_by("pk").first()
@@ -81,17 +119,17 @@ def stop_run(run, reason, message, *, security=False):
     log(current, "workflow_stopped", message, status="blocked" if security else "failed", reason=reason)
 
 
-def recover_interrupted_runs():
+def recover_interrupted_runs(*, web_only=False):
     # Only called with the worker session lock acquired. A running reservation
     # never goes back to pending: GitHub may have processed a write.
-    for run in workflow_runs().filter(status="running").iterator():
+    for run in workflow_runs(web_only=web_only).filter(status="running").iterator():
         stop_run(run, "execution_interrupted", "Execution was interrupted. Inspect any existing branch or PR before reconciliation.")
-    for run in workflow_runs().filter(status="checking", auto_fix_attempted=True).iterator():
+    for run in workflow_runs(web_only=web_only).filter(status="checking", auto_fix_attempted=True).iterator():
         stop_run(run, "repair_interrupted", "Automatic repair was reserved or published. Inspect its evidence before reconciliation.")
 
 
-def process_execution(*, workspace_id=None, request_id=None):
-    claimed = claim_execution(workspace_id=workspace_id, request_id=request_id)
+def process_execution(*, workspace_id=None, request_id=None, web_only=False):
+    claimed = claim_execution(workspace_id=workspace_id, request_id=request_id, web_only=web_only)
     if claimed:
         run, editor_id = claimed
         execute_reserved_ai_run(run, editor_id, publish=True)
@@ -133,8 +171,8 @@ def process_health_scan():
             pass
 
 
-def process_validation(*, workspace_id=None, run_id=None):
-    runs = workflow_runs().filter(
+def process_validation(*, workspace_id=None, run_id=None, web_only=False):
+    runs = workflow_runs(web_only=web_only).filter(
         status="checking", change_request__status="checking", auto_fix_attempted=False,
         termination_reason="pull_request_created",
     )
@@ -188,53 +226,136 @@ def process_notifications(limit=10):
             )
 
 
-def process_inboxes(report, *, stop=lambda: False, positions=None):
-    if positions is None:
-        positions = {}
-    mailboxes = Mailbox.objects.filter(is_active=True, connection_status="connected").exclude(
+def connected_mailboxes():
+    return Mailbox.objects.filter(is_active=True, connection_status="connected").exclude(
         encrypted_app_password="",
-    ).order_by("pk")
+    )
+
+
+def process_mailbox(mailbox, report, *, manual=False):
+    errors = False
+    summary = {}
+    try:
+        summary = sync_mailbox(
+            mailbox, batch_size=50 if manual else 5, max_seconds=60, website_only=True, workflow=True,
+        )
+    except Exception:
+        errors = True
+        report(f"Inbox {mailbox.pk} could not be synchronized.")
+
+    states = ("pending", "failed") if manual else ("pending",)
+    incoming = EmailMessage.objects.filter(
+        workspace_id=mailbox.workspace_id, mailbox=mailbox, direction="incoming",
+        workflow_state__in=states, thread__mailbox=mailbox, thread__workspace_id=mailbox.workspace_id,
+        thread__change_request__workspace_id=mailbox.workspace_id, thread__change_request__source="email",
+    ).order_by("pk").select_related("thread__change_request")
+    for email in incoming[:50 if manual else 5]:
+        change = email.thread.change_request
+        try:
+            process_intake(change, email)
+        except Exception:
+            errors = True
+            report(f"Email request {change.pk} needs attention.")
+            email.workflow_state = "failed"
+        else:
+            email.workflow_state = ""
+        email.save(update_fields=["workflow_state"])
+
+    if errors:
+        return "failed", "Inbox processing needs attention. Check the mailbox connection and try Sync Inbox again."
+    return "completed", (
+        f"Inbox synced. Imported {summary.get('created', 0)} new request(s) "
+        f"and {summary.get('reply', 0)} reply email(s)."
+    )
+
+
+def process_intake(change, email):
+    if change.status not in {"plan_pending", "clarification_required"}:
+        return
+    is_reply = email.notification_type == "clarification_reply"
+    clarified = is_reply and email.workflow_state == "failed"
+    if is_reply and change.status == "clarification_required":
+        clarified = process_clarification_reply(change)
+        if not clarified:
+            send_clarification(change)
+            return
+        change.refresh_from_db()
+
+    delivery_failed = False
+    if not notification_messages(change, "received").exists():
+        try:
+            send_received_notification(change)
+        except NotificationError:
+            delivery_failed = True
+    if change.status == "plan_pending" and (clarified or not change.site_id or not change.target_page):
+        identify_request(change)
+        change.refresh_from_db()
+    if change.status == "clarification_required":
+        send_clarification(change)
+    if delivery_failed:
+        raise NotificationError("Acknowledgement delivery could not be confirmed.")
+
+
+def process_inboxes(report, *, stop=lambda: False, exclude_mailbox_id=None):
+    mailboxes = connected_mailboxes().exclude(pk=exclude_mailbox_id).order_by("pk")
     for mailbox in mailboxes.iterator():
         if stop():
             return
-        try:
-            sync_mailbox(mailbox, batch_size=5, max_seconds=60, website_only=True)
-        except Exception:
-            report(f"Inbox {mailbox.pk} could not be synchronized.")
-        requests = ChangeRequest.objects.filter(
-            workspace_id=mailbox.workspace_id, source="email", email_threads__mailbox=mailbox,
-            email_threads__workspace_id=mailbox.workspace_id,
-        ).filter(Q(status="plan_pending") | Q(status="clarification_required")).distinct().order_by("pk")
-        batch = list(requests.filter(pk__gt=positions.get(mailbox.pk, 0))[:5])
-        if not batch:
-            positions[mailbox.pk] = 0
-            continue
-        for change in batch:
-            if stop():
-                return
-            positions[mailbox.pk] = change.pk
-            if not is_website_change_email({"subject": change.title, "body": change.description}):
-                continue
-            try:
-                if not notification_messages(change, "received").exists():
-                    try:
-                        send_received_notification(change)
-                    except NotificationError:
-                        report(f"Email request {change.pk} acknowledgement needs attention.")
-                if change.status == "clarification_required":
-                    if not process_clarification_reply(change):
-                        send_clarification(change)
-                        continue
-                    change.refresh_from_db()
-                if not change.site_id or not change.target_page:
-                    identify_request(change)
-                    change.refresh_from_db()
-                if change.status == "clarification_required":
-                    send_clarification(change)
-                elif change.status == "plan_pending":
-                    plan = generate_change_plan(change)
-                    if plan is None:
+        process_mailbox(mailbox, report)
+
+
+@transaction.atomic
+def claim_web_job():
+    job = WebWorkflowJob.objects.select_for_update(skip_locked=True).filter(status="pending").order_by("pk").first()
+    if job:
+        job.status = "running"
+        job.save(update_fields=["status"])
+    return job
+
+
+def recover_interrupted_web_jobs():
+    WebWorkflowJob.objects.filter(status="running").update(
+        status="failed", message="Processing was interrupted. Check the result before submitting again.",
+    )
+
+
+def process_web_job(report):
+    job = claim_web_job()
+    if not job:
+        return None
+
+    job.status = "failed"
+    membership = WorkspaceMember.objects.filter(
+        workspace_id=job.workspace_id, user_id=job.requested_by_id, user__is_active=True, is_active=True,
+    ).first()
+    try:
+        if job.mailbox_id:
+            mailbox = connected_mailboxes().filter(pk=job.mailbox_id, workspace_id=job.workspace_id).first()
+            if not mailbox or not has_permission(membership, "manage_mailbox"):
+                job.message = "Inbox synchronization authorization is no longer valid."
+            else:
+                job.status, job.message = process_mailbox(mailbox, report, manual=True)
+        else:
+            change = ChangeRequest.objects.filter(
+                pk=job.change_request_id, workspace_id=job.workspace_id,
+                site__workspace_id=job.workspace_id, site__is_active=True, status="plan_pending",
+            ).exclude(target_page="").first()
+            if not change or not has_permission(membership, "approve_plan"):
+                job.message = "This request is no longer eligible for plan generation."
+            else:
+                plan = generate_change_plan(change)
+                job.message = "Plan ready for Editor approval."
+                if plan is None:
+                    job.message = "Additional clarification is required."
+                    if change.source == "email":
                         change.refresh_from_db()
                         send_clarification(change)
-            except Exception:
-                report(f"Email request {change.pk} needs attention.")
+                job.status = "completed"
+    except Exception:
+        report(f"Web workflow job {job.pk} needs attention.")
+        job.message = (
+            "Could not process the inbox. Try Sync Inbox again."
+            if job.mailbox_id else "Could not complete planning. Check the request status and try again."
+        )
+    job.save(update_fields=["status", "message"])
+    return job.mailbox_id
