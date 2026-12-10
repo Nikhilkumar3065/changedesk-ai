@@ -13,7 +13,7 @@ from core.models import AIRun, ChangeRequest, ToolCallLog, Workspace, WorkspaceM
 from core.services.ai_tools import execute_tool
 from core.services.evaluation_service import (
     LocalEvaluationTools, compare_files, evaluate_case, initial_result, inventory, load_dataset,
-    outcome, run_batch, summarize,
+    outcome, prepare_snapshots, run_batch, summarize,
 )
 from core.services.github_service import GitHubSecurityError
 from core.services.repository_paths import is_allowed_path
@@ -162,6 +162,39 @@ class EvaluationIsolationTests(TestCase):
         passed = dict(result, status="PASS", execution_response=True)
         mixed = summarize([passed, not_run])
         self.assertEqual(mixed["pass_rate_percent"], 50)
+
+    def test_exhausted_transient_provider_error_does_not_stop_other_cases(self):
+        result, stop, _ = self.execute([
+            APIError(503, {"error": {"message": "temporary provider failure", "status": "UNAVAILABLE"}}),
+        ])
+        self.assertIsNone(stop)
+        self.assertEqual(result["reason"], "provider_http_503")
+        self.assertEqual(summarize([result])["completed"], 0)
+
+    def test_snapshot_uses_frozen_commit_even_if_branch_has_advanced(self):
+        pin = "a" * 40
+        branch_head = "b" * 40
+        self.site.github_owner, self.site.github_branch = "fixture-owner", "main"
+        dataset = {
+            "sites": {self.site.github_repo: {"workspace_id": self.workspace.pk, "branch": "main", "sha": pin}},
+            "cases": [self.case],
+        }
+        evidence = {}
+
+        def extract(_archive, snapshot):
+            snapshot.mkdir()
+            (snapshot / "contact.html").write_text("<h1>Original</h1>", encoding="utf-8")
+
+        with patch("core.services.evaluation_service.ClientSite.objects.get", return_value=self.site), patch(
+            "core.services.evaluation_service._registered_commit", return_value=branch_head,
+        ), patch("core.services.evaluation_service._download_archive") as download, patch(
+            "core.services.evaluation_service._extract_archive", side_effect=extract,
+        ), patch("core.services.evaluation_service.get_execution_limits", return_value=self.limits):
+            prepare_snapshots(dataset, self.root, evidence)
+        self.assertEqual(download.call_args.args[1], pin)
+        self.assertEqual(evidence[self.site.github_repo], {
+            "branch": "main", "before": branch_head, "fixture_sha": pin,
+        })
 
     def test_batch_makes_independent_copies_and_cleans_them_up(self):
         attempted = dict(self.case, id="ALREADY_DONE")

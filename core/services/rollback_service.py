@@ -59,6 +59,8 @@ def rollback_eligibility(deployment, reviewer, *, lock=False):
     _rollback_reviewer(deployment, reviewer, lock=lock)
     if Deployment.objects.filter(rollback_of=deployment, status="live").exists():
         raise MergeError("This change has already been rolled back.")
+    if deployment.deployment_type != "deployment" or deployment.status != "live":
+        raise MergeError("Undo is available after the original deployment is verified live.")
     if Deployment.objects.filter(site_id=deployment.site_id, status__in=("pending", "deploying")).exists():
         raise MergeError("This website has an unresolved deployment or rollback.")
     try:

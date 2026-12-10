@@ -22,6 +22,7 @@ from core.models import (
 from core.encryption import decrypt_credential
 from core.services.image_assets import image_format, image_replacements
 from core.services.repository_paths import is_allowed_path
+from core.services.request_security import refused_request_reason
 
 from core.services.identification_service import (
     github_get,
@@ -786,7 +787,7 @@ def save_plan(change_request, site, plan_data):
 
 def generate_change_plan(change_request):
 
-    if change_request.status != "plan_pending":
+    if change_request.status != "plan_pending" or refused_request_reason(change_request):
 
         raise PlanningError(
             "Request is not pending planning."

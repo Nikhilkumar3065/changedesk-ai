@@ -382,6 +382,14 @@ class ReadyNotificationTests(NotificationFixture, TransactionTestCase):
         self.assertContains(response, "Delivery unconfirmed")
         self.assertContains(response, "Do not resend automatically")
 
+    def test_transient_presend_error_retries_without_duplicate_reservation(self):
+        self.smtp.login.side_effect = [TimeoutError(), None]
+        with patch("core.services.notification_service.time.sleep"):
+            self.assertEqual(self.send(), "sent")
+        self.assertEqual(self.smtp.login.call_count, 2)
+        self.smtp.send_message.assert_called_once()
+        self.assertEqual(self.ready_messages().get().delivery_status, "sent")
+
     def test_validation_commit_succeeds_before_notification_failure(self):
         ChangeRequest.objects.filter(pk=self.change_request.pk).update(status="checking")
         AIRun.objects.filter(pk=self.ai_run.pk).update(status="checking", termination_reason="pull_request_created")

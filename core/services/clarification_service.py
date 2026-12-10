@@ -44,6 +44,10 @@ def generate_clarification_question(change_request):
 # ==========================================
 
 def send_clarification(change_request):
+    from core.services.request_security import refused_request_reason
+
+    if refused_request_reason(change_request):
+        return "skipped"
 
     if change_request.status != "clarification_required":
 
@@ -84,6 +88,7 @@ def send_clarification(change_request):
 
 @transaction.atomic
 def process_clarification_reply(change_request):
+    from core.services.request_security import refusal_reason, refused_request_reason
 
     change_request = (
         ChangeRequest.objects.select_for_update().get(
@@ -95,7 +100,7 @@ def process_clarification_reply(change_request):
         )
     )
 
-    if change_request.status != "clarification_required":
+    if change_request.status != "clarification_required" or refused_request_reason(change_request):
 
         return False
 
@@ -174,6 +179,9 @@ def process_clarification_reply(change_request):
         if not reply.body.strip():
 
             continue
+
+        if refusal_reason(reply.subject, reply.body, workspace_id=change_request.workspace_id):
+            return False
 
         marker = f"[Client clarification reply #{reply.pk}]"
 

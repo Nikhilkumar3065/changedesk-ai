@@ -143,6 +143,7 @@ def start_ai_run(
     queued=False,
     web_authorized=False,
 ):
+    from core.services.request_security import refused_request_reason
 
     validate_editor(
         workspace_id,
@@ -200,6 +201,7 @@ def start_ai_run(
     if (
         request.status not in {"approved", "sent_back"}
         or request.site_id != site.pk
+        or refused_request_reason(request)
     ):
 
         raise AIExecutionError(
@@ -1779,6 +1781,7 @@ def run_ai_change(
 
 
 def execute_reserved_ai_run(run, editor_id, *, publish):
+    from core.services.request_security import refused_request_reason
     start = time.monotonic()
     workspace_id, request_id = run.workspace_id, run.change_request_id
     deadline = start + (
@@ -1790,6 +1793,9 @@ def execute_reserved_ai_run(run, editor_id, *, publish):
     try:
 
         validate_editor(workspace_id, editor_id)
+        change = ChangeRequest.objects.get(pk=request_id, workspace_id=workspace_id)
+        if change.status == "cancelled" or refused_request_reason(change):
+            raise GitHubSecurityError("Request was refused by the client instruction policy.")
         service = GitHubService(
             workspace_id=workspace_id,
             request_id=request_id,

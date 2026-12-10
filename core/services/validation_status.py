@@ -418,7 +418,7 @@ def finalize_validation(
             ),
         )
 
-        if decision["request_status"] == "needs_human_review":
+        if decision["request_status"] == "needs_human_review" and change_request.source == "email":
             ToolCallLog.objects.create(
                 workspace_id=workspace_id, ai_run=run, tool_name="workflow_ready_due",
                 status="success", arguments={"head_commit_sha": run.head_commit_sha},

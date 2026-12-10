@@ -47,7 +47,8 @@ class Command(BaseCommand):
     help = "Run the 20 frozen Gemini evaluations on isolated repository copies."
 
     def add_arguments(self, parser):
-        parser.add_argument("--resume", metavar="REPORT_FILENAME", help="Continue a stopped batch once, skipping attempted cases.")
+        parser.add_argument("--resume", metavar="REPORT_FILENAME",
+                            help="Continue a batch, retaining completed cases and retrying incomplete cases.")
         modes = parser.add_mutually_exclusive_group()
         modes.add_argument("--recover", action="store_true", help="Make one bounded recovery of an already continued batch.")
         modes.add_argument("--continue-recovery", action="store_true",
@@ -76,12 +77,15 @@ class Command(BaseCommand):
             if source.is_symlink() or not source.is_file():
                 raise CommandError("The previous evaluation report is unavailable.")
             previous = json.loads(source.read_text(encoding="utf-8"))
+            legacy_recovery = options["recover"] or options["continue_recovery"]
             if (
                 previous.get("dataset_sha256") != dataset_digest or previous.get("model") != MODEL
-                or bool(previous.get("resumed_from")) != (options["recover"] or options["continue_recovery"])
-                or bool(previous.get("recovery")) != options["continue_recovery"]
-                or previous.get("continued_recovery") or not previous.get("stop_reason")
-                or not previous.get("finished_at") or not previous["summary"]["NOT_RUN"]
+                or (legacy_recovery and (
+                    not previous.get("resumed_from")
+                    or bool(previous.get("recovery")) != options["continue_recovery"]
+                    or previous.get("continued_recovery") or not previous.get("stop_reason")
+                ))
+                or not any(row["status"] in {"NOT_RUN", "ERROR"} for row in previous["cases"])
             ):
                 raise CommandError("The report does not describe a resumable batch for this dataset.")
             fields = ("id", "website", "request", "source_sha", "expected_pages", "expected_files")
@@ -92,7 +96,11 @@ class Command(BaseCommand):
             ):
                 raise CommandError("The previous report case definitions are inconsistent.")
             report["cases"] = previous["cases"]
+            for row in report["cases"]:
+                if row["status"] == "NOT_RUN":
+                    row["reason"] = None
             report["resumed_from"] = filename
+            report["retry_incomplete_cases"] = True
             report["previous_stop_reason"] = previous["stop_reason"]
             report["historical_records_unchanged"] = previous.get("historical_records_unchanged", False)
             if options["recover"]:
@@ -142,8 +150,9 @@ class Command(BaseCommand):
 
         summary = report["summary"]
         self.stdout.write(
-            f"{summary['PASS']}/{summary['total']} passed | "
-            f"{summary['FAIL']} failed | {summary['ERROR']} errors | {summary['NOT_RUN']} not run | "
+            f"{summary['completed']}/{summary['total']} completed | {summary['attempted']} attempted | "
+            f"{summary['PASS']} passed | {summary['FAIL']} failed | {summary['provider_errors']} provider errors | "
+            f"{summary['ERROR'] - summary['provider_errors']} other errors | {summary['NOT_RUN']} not run | "
             f"USD {summary['estimated_cost']} recorded"
         )
         if report["stop_reason"]:
@@ -153,3 +162,5 @@ class Command(BaseCommand):
             or not all(branch.get("unchanged") for branch in report["branches"].values())
         ):
             raise CommandError("Could not confirm all production data and branch heads remained unchanged.")
+        if summary["completed"] < summary["total"]:
+            raise CommandError(f"Evaluation incomplete. Resume with --resume {output.name}.")

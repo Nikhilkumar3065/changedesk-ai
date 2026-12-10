@@ -507,8 +507,9 @@ def save_identification(
 # ==========================================
 
 def identify_request(change_request):
+    from core.services.request_security import refused_request_reason
 
-    if change_request.status != "plan_pending":
+    if change_request.status != "plan_pending" or refused_request_reason(change_request):
 
         raise IdentificationError(
             "Request is not pending identification."

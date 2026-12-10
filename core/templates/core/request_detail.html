@@ -397,6 +397,19 @@
         </p>
     {% endif %}
 
+    {% if refusal_reason %}
+        <p><strong>Request refused</strong> {{ refusal_reason }}</p>
+    {% endif %}
+    {% if deployment and can_rollback %}
+        <p><a href="#rollback-history">Undo deployment #{{ deployment.pk }}</a></p>
+    {% elif rollback_ineligible %}
+        <p><a href="#rollback-history">Undo status</a> · {{ rollback_ineligible }}</p>
+    {% endif %}
+    {% if change_request.source != "email" %}
+        {% if ready_notification or live_notification %}
+            <p>This request was submitted through the form. The entries below record earlier notification attempts. There is no original client email thread for this request.</p>
+        {% endif %}
+    {% endif %}
     {% if live_notification %}
         <p><strong>Approved and live email</strong> {{ live_notification.label }}
             {% if live_notification.sent_at %} · {{ live_notification.sent_at|date:"d M Y, H:i T" }}{% endif %}
@@ -690,9 +703,9 @@
 <!-- AI Generated Change Plan -->
 <!-- ====================================== -->
 
-{% if deployment.status == "live" %}
+{% if deployment %}
 <section class="dashboard-card" id="rollback-history">
-    <h2>Individual Change Rollback</h2>
+    <h2>Undo Deployment</h2>
     <p>Original deployment #{{ deployment.pk }} · {{ deployment.deployed_at|date:"M j, Y, H:i T" }}</p>
     <p>{{ deployment.ai_run.change_plan.summary }}</p>
     <p>Original deployed commit <code>{{ deployment.deployed_commit_sha }}</code></p>
@@ -708,10 +721,12 @@
                     I authorize publishing this individual rollback.
                 </label>
             </p>
-            <button type="submit" class="btn">Rollback Change</button>
+            <button type="submit" class="btn">Undo Deployment</button>
         </form>
     {% elif rollback_ineligible %}
         <p>{{ rollback_ineligible }}</p>
+    {% else %}
+        <p>Only an authorized Reviewer can undo this deployment.</p>
     {% endif %}
     {% if rollback_preflight %}<p>Last preparation issue · {{ rollback_preflight.result_summary }}</p>{% endif %}
     {% for entry in rollback_history %}

@@ -267,6 +267,7 @@ def can_edit_plan_draft(change_request, draft, previous):
 @permission_required('view_requests')
 @require_http_methods(['GET'])
 def request_detail(request, request_id):
+    from core.services.request_security import refused_request_reason
 
     change_request = get_object_or_404(
 
@@ -354,7 +355,7 @@ def request_detail(request, request_id):
                 status="success", arguments__deployment_id=deployment.pk,
                 arguments__expected_merged_sha=deployment.deployed_commit_sha,
             ).exists()
-        if deployment and deployment.status == "live":
+        if deployment:
             reviewer = has_permission(request.membership, "rollback_changes")
             if reviewer:
                 try:
@@ -413,6 +414,7 @@ def request_detail(request, request_id):
             'deployment': deployment,
             'verified_live': verified_live,
             'can_rollback': can_rollback,
+            'refusal_reason': refused_request_reason(change_request) if change_request.status == "cancelled" else "",
             'rollback_ineligible': rollback_ineligible,
             'rollback_history': rollback_history,
             'rollback_preflight': rollback_preflight,

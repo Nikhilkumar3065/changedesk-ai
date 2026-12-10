@@ -18,8 +18,10 @@ from core.services.health_service import (
 from core.services.identification_service import identify_request
 from core.services.notification_service import (
     NotificationError, notification_messages, send_live_notification, send_ready_notification, send_received_notification,
+    send_refusal_notification,
 )
 from core.services.planning_service import generate_change_plan
+from core.services.request_security import refusal_reason, refused_request_reason
 from core.services.validation_status import run_final_validation
 
 QUEUED = "workflow_queued"
@@ -206,6 +208,13 @@ def process_notifications(limit=10):
             ai_run__workspace_id=F("workspace_id"),
         ).select_related("ai_run").order_by("pk")[:limit]
         for item in due:
+            change = item.ai_run.change_request
+            if change.source != "email":
+                log(
+                    item.ai_run, f"workflow_{stage}_processed",
+                    "Client notification skipped for a form request.", outcome="not_applicable",
+                )
+                continue
             target = item.ai_run_id if stage == "ready" else item.arguments["deployment_id"]
             state = "ineligible"
             if stage == "ready":
@@ -270,6 +279,14 @@ def process_mailbox(mailbox, report, *, manual=False):
 
 
 def process_intake(change, email):
+    reason = refusal_reason(email.subject, email.body, workspace_id=change.workspace_id) or refused_request_reason(change)
+    if reason and change.status in {"plan_pending", "clarification_required", "cancelled"}:
+        ChangeRequest.objects.filter(
+            pk=change.pk, workspace_id=change.workspace_id,
+            status__in=("plan_pending", "clarification_required"),
+        ).update(status="cancelled", updated_at=timezone.now())
+        send_refusal_notification(change, reason)
+        return
     if change.status not in {"plan_pending", "clarification_required"}:
         return
     is_reply = email.notification_type == "clarification_reply"

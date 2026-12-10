@@ -14,6 +14,7 @@ from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from core.services.request_security import refusal_reason
 
 from core.encryption import decrypt_credential
 
@@ -286,6 +287,7 @@ def save_incoming_email(
             result = "duplicate"
 
         else:
+            refusal = refusal_reason(data["subject"], data["body"], workspace_id=workspace.pk)
 
             # Identify replies to an existing email thread
 
@@ -333,10 +335,15 @@ def save_incoming_email(
                     else "other"
                 )
 
+                if notification_type == "clarification_reply" and refusal:
+                    ChangeRequest.objects.filter(
+                        workspace=workspace, pk=thread.change_request_id, status="clarification_required",
+                    ).update(status="cancelled", updated_at=timezone.now())
+
                 result = "reply"
 
             elif website_only and (
-                parent_ids or not is_website_change_email(data)
+                parent_ids or (not refusal and not is_website_change_email(data))
             ):
                 result = "skipped"
             else:
@@ -364,7 +371,7 @@ def save_incoming_email(
 
                     target_page="",
 
-                    status="plan_pending",
+                    status="cancelled" if refusal else "plan_pending",
 
                 )
 

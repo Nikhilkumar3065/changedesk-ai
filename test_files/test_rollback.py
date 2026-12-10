@@ -243,7 +243,7 @@ class RollbackWorkflowTests(NotificationFixture, TransactionTestCase):
         client = self.browser(self.reviewer, csrf=True)
         detail = reverse("request_detail", args=[self.change_request.pk])
         form = client.get(detail)
-        self.assertContains(form, "Rollback Change")
+        self.assertContains(form, "Undo Deployment")
         self.assertContains(form, self.github.deployed)
         token = client.cookies["csrftoken"].value
         response = client.post(reverse("rollback_deployment", args=[self.original.pk]), {
@@ -270,7 +270,7 @@ class RollbackWorkflowTests(NotificationFixture, TransactionTestCase):
         pending = client.get(detail)
         self.assertContains(pending, "Live verification pending.")
         self.assertContains(pending, "Rollback HTML check findings")
-        self.assertNotContains(pending, "Rollback Change")
+        self.assertNotContains(pending, 'name="confirm_rollback"')
         self.change_request.refresh_from_db()
         self.assertEqual(self.change_request.status, "live")
 
@@ -308,7 +308,7 @@ class RollbackWorkflowTests(NotificationFixture, TransactionTestCase):
             with self.subTest(user=user.username):
                 client = self.browser(user)
                 self.assertEqual(client.post(url, {"reason": "undo", "confirm_rollback": "yes"}).status_code, 403)
-                self.assertNotContains(client.get(reverse("request_detail", args=[self.change_request.pk])), "Rollback Change")
+                self.assertNotContains(client.get(reverse("request_detail", args=[self.change_request.pk])), 'name="confirm_rollback"')
         self.assertFalse(self.github.calls)
 
     def test_cross_workspace_deployment_is_hidden(self):

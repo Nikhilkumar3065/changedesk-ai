@@ -619,7 +619,7 @@ def _save_live_check(deployment, reviewer, identity, evidence, outcome, message,
                     **evidence, "verified_at": checked_at.isoformat(), "outcome": outcome,
                 },
             )
-            if outcome == "live":
+            if outcome == "live" and request.source == "email":
                 ToolCallLog.objects.create(
                     workspace_id=current.workspace_id, ai_run=run, tool_name="workflow_live_due",
                     status="success", arguments={"deployment_id": current.pk, "deployed_commit_sha": sha},

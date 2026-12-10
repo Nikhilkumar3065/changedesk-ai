@@ -1,6 +1,7 @@
 import re
 import ssl
 import smtplib
+import time
 
 from datetime import timedelta
 from ipaddress import ip_address
@@ -241,6 +242,15 @@ def deliver_thread_message(outgoing, body):
     email["Auto-Submitted"] = "auto-generated"
     email.set_content(body)
 
+    outcome = smtp_delivery_attempt(mailbox, password, email)
+    if outgoing.notification_type in {"ready", "live"} and outcome in {"smtp_connection_failed", "smtp_timeout"}:
+        # This retry is safe because the SMTP submission never started.
+        time.sleep(1)
+        outcome = smtp_delivery_attempt(mailbox, password, email)
+    return outcome
+
+
+def smtp_delivery_attempt(mailbox, password, email):
     send_started = False
     accepted = False
     try:
@@ -289,6 +299,8 @@ def send_thread_notification(change_request, notification_type, body):
         )
         if notification_type == "clarification" and locked_request.status != "clarification_required":
             return "skipped"
+        if notification_type == "other" and locked_request.status != "cancelled":
+            return "skipped"
 
         thread = get_notification_thread(locked_request)
         previous = EmailMessage.objects.filter(
@@ -321,6 +333,15 @@ def send_received_notification(change_request):
         f"Request ID: #{change_request.pk}\n\n"
         "Our team will review your request and prepare the necessary changes.\n\n"
         "We will notify you when the changes are ready for review.\n\n"
+        "Thank you,\nChangeDesk AI",
+    )
+
+
+def send_refusal_notification(change_request, reason):
+    return send_thread_notification(
+        change_request, "other",
+        f"Hi,\n\nWe refused website change request #{change_request.pk}. {reason}\n\n"
+        "No website changes were made for this request. Please reply with a permitted website maintenance request.\n\n"
         "Thank you,\nChangeDesk AI",
     )
 
@@ -612,7 +633,7 @@ def live_notification_status(change_request, run=None):
         url = client_live_url(deployment)
     except LiveNotificationError:
         url = None
-    if not audit and not url:
+    if not audit and (not url or change_request.source != "email"):
         return None
     return {**notification_delivery_display(audit, LIVE_REASONS), "url": url}
 
@@ -631,7 +652,7 @@ def ready_notification_status(change_request, run=None):
     )
     audit = latest_notification_audit(audits)
     if audit is None:
-        if change_request.status == "needs_human_review" and run.status == "completed":
+        if change_request.source == "email" and change_request.status == "needs_human_review" and run.status == "completed":
             return {"label": "Pending processing", "preview": "Not generated"}
         return None
 

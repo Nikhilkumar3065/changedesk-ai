@@ -32,8 +32,11 @@ from core.services.repository_paths import is_allowed_path, is_safe_repository_p
 DATASET_PATH = Path(__file__).resolve().parents[1] / "evaluation_cases.json"
 MODEL = "gemini-3.5-flash-lite"
 SUITE_BUDGET = Decimal("1.00")
-STOP_STATUS_CODES = {401, 403, 404, 429, 500, 502, 503, 504}
-PROVIDER_OPTIONS = {"retry_options": {"attempts": 1}}
+STOP_STATUS_CODES = {401, 403, 404, 429}
+PROVIDER_OPTIONS = {"retry_options": {
+    "attempts": 3, "initial_delay": 2, "max_delay": 10, "exp_base": 2,
+    "http_status_codes": [408, 429, 500, 502, 503, 504],
+}}
 
 
 def load_dataset(path=DATASET_PATH):
@@ -316,11 +319,11 @@ def evaluate_case(case, result, directory, site, editor_id, limits, budget):
         code = error.code if isinstance(error.code, int) else None
         reason = f"provider_http_{code}" if code is not None else "provider_error"
         result.update(status="ERROR", reason=reason)
-        if code in STOP_STATUS_CODES or code is None:
+        if code in STOP_STATUS_CODES:
             halt = reason
     except httpx.RequestError as error:
-        halt = "provider_timeout" if isinstance(error, httpx.TimeoutException) else "provider_connection_error"
-        result.update(status="ERROR", reason=halt)
+        reason = "provider_timeout" if isinstance(error, httpx.TimeoutException) else "provider_connection_error"
+        result.update(status="ERROR", reason=reason)
     except (OSError, UnicodeError, ValueError):
         result.update(status="ERROR", reason="local_evaluation_error")
     except KeyboardInterrupt:
@@ -329,10 +332,12 @@ def evaluate_case(case, result, directory, site, editor_id, limits, budget):
     except Exception as error:
         code = getattr(error, "status_code", None)
         if type(error).__module__.startswith("google.genai.") and isinstance(code, int):
-            halt = f"provider_http_{code}"
+            reason = f"provider_http_{code}"
+            if code in STOP_STATUS_CODES:
+                halt = reason
         else:
-            halt = f"evaluation_runtime_{type(error).__name__}"
-        result.update(status="ERROR", reason=halt)
+            reason = f"evaluation_runtime_{type(error).__name__}"
+        result.update(status="ERROR", reason=reason)
     finally:
         result["changes"] = compare_files(baseline, inventory(directory))
         result["usage"] = {
@@ -359,13 +364,18 @@ def summarize(results):
     attempts = [attempt for item in results for attempt in [*item.get("prior_attempts", []), item]]
     return {
         **statuses,
-        "total": len(results), "attempted": sum(item["planning_started"] for item in results),
+        "total": len(results),
+        "attempted": sum(any(attempt["planning_started"] for attempt in [*item.get("prior_attempts", []), item])
+                         for item in results),
+        "completed": sum(item["status"] in {"PASS", "FAIL"} and
+                         (item["planning_response"] or item["execution_response"]) for item in results),
+        "provider_errors": sum(is_provider_error(item) for item in results),
         "executed": sum(item["execution_response"] for item in results),
         "pass_rate_percent": round(100 * statuses["PASS"] / len(results), 2),
         "estimated_cost": str(sum((Decimal(item.get("usage", {}).get("estimated_cost", "0"))
                                    for item in attempts), Decimal("0"))),
         "duration_seconds": round(sum(item.get("duration_seconds", 0) for item in attempts), 3),
-        "provider_errors_recorded": sum(is_retryable_provider_error(item) for item in attempts),
+        "provider_errors_recorded": sum(is_provider_error(item) for item in attempts),
         **{field: sum(item.get("usage", {}).get(field, 0) for item in attempts)
            for field in ("input_tokens", "output_tokens", "thinking_tokens", "total_tokens", "tool_call_count",
                          "ai_round_count")},
@@ -376,7 +386,14 @@ def is_retryable_provider_error(result):
     reason = result.get("reason") or ""
     return result["status"] == "ERROR" and (
         reason.startswith("provider_http_5")
-        or reason in {"evaluation_runtime_InternalServerError", "provider_timeout", "provider_connection_error"}
+        or reason in {"provider_http_408", "provider_http_429", "evaluation_runtime_InternalServerError",
+                      "provider_timeout", "provider_connection_error"}
+    )
+
+
+def is_provider_error(result):
+    return is_retryable_provider_error(result) or (
+        result["status"] == "ERROR" and (result.get("reason") or "").startswith("provider_")
     )
 
 
@@ -391,10 +408,8 @@ def prepare_snapshots(dataset, root, evidence):
         ).order_by("pk").values_list("user_id", flat=True).first()
         if editor is None:
             raise GitHubSecurityError("No authorized evaluation Editor.")
-        sha = _registered_commit(site)
-        evidence[repo] = {"branch": site.github_branch, "before": sha}
-        if sha != pin["sha"]:
-            raise GitHubSecurityError("Registered branch no longer matches the frozen dataset.")
+        sha = pin["sha"]
+        evidence[repo] = {"branch": site.github_branch, "before": _registered_commit(site), "fixture_sha": sha}
         archive, snapshot = root / f"{repo}.zip", root / repo
         context = dict(
             workspace_id=site.workspace_id, owner=site.github_owner, repository=repo,
@@ -429,7 +444,10 @@ def run_batch(dataset, report, checkpoint, progress):
                     pair[1]["status"] != "NOT_RUN",
                 ))
             for case, result in order:
-                retry = report.get("recovery") and is_retryable_provider_error(result) and not result.get("prior_attempts")
+                retry = (
+                    (report.get("retry_incomplete_cases") and result["status"] == "ERROR")
+                    or (report.get("recovery") and is_provider_error(result))
+                )
                 if not retry and (result["status"] != "NOT_RUN" or result["planning_started"]):
                     continue
                 remaining = SUITE_BUDGET - Decimal(summarize(report["cases"])["estimated_cost"])
@@ -440,7 +458,8 @@ def run_batch(dataset, report, checkpoint, progress):
                 if retry:
                     prior = result.copy()
                     result.clear()
-                    result.update(initial_result(case, prior["source_sha"]), prior_attempts=[prior])
+                    attempts = prior.pop("prior_attempts", [])
+                    result.update(initial_result(case, prior["source_sha"]), prior_attempts=[*attempts, prior])
                 progress(f"{case['id']} · planning and execution")
                 with TemporaryDirectory(prefix=f"{case['id']}-", dir=root) as work:
                     directory = Path(work).resolve() / "site"
@@ -451,7 +470,7 @@ def run_batch(dataset, report, checkpoint, progress):
                     )
                 checkpoint()
                 progress(f"{case['id']} · {result['status']} · {result['reason']}")
-                if case["id"] == report.get("priority_case") and not result["planning_response"]:
+                if report.get("priority_case") == case["id"] and not result["planning_response"]:
                     stop = stop or result["reason"] or "availability_unconfirmed"
                 if stop:
                     report["stop_reason"] = stop

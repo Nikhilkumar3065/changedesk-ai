@@ -1203,6 +1203,7 @@
                     <p>Approved head <code>{{ approval_audit.arguments.head_commit_sha }}</code></p>
                     {% if deployment %}
                         <p>Deployment status {{ deployment.get_status_display }}</p>
+                        <p><a href="{% url 'request_detail' run.change_request_id %}#rollback-history">Undo and rollback history</a></p>
                         <p>Previous main <code>{{ deployment.previous_commit_sha }}</code></p>
                         {% if deployment.deployed_commit_sha %}
                             <p>Merge commit <code>{{ deployment.deployed_commit_sha }}</code></p>
